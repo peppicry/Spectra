@@ -1,8 +1,8 @@
 package app.spectra.ui
 
 import android.graphics.BitmapFactory
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -20,6 +20,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.spectra.R
 import app.spectra.domain.previewFactor
 import kotlinx.coroutines.*
@@ -31,10 +33,46 @@ private val pictures = listOf(R.drawable.photo_landscape, R.drawable.photo_natur
 
 @Composable
 fun Preview(selected: Int, global: Int?, modifier: Modifier = Modifier,
-            extra: ColorMatrix? = null, compact: Boolean = false) {
-    var image by rememberSaveable { mutableIntStateOf(0) }
-    var pressed by remember { mutableStateOf(false) }
+            extra: ColorMatrix? = null, compact: Boolean = false,
+            imageIndex: Int? = null, onImageChanged: ((Int) -> Unit)? = null) {
+    var localImage by rememberSaveable { mutableIntStateOf(0) }
+    val image = imageIndex ?: localImage
     var compare by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val motion = LocalOptions.current.motion
+    val resources = LocalResources.current
+    val cache = remember(resources) { android.util.LruCache<Int,ImageBitmap>(2) }
+    val preview: @Composable (Modifier,Boolean,() -> Unit) -> Unit = { box,full,toggle ->
+        PreviewContent(selected,global,extra,image,compare,box,full,cache,
+            { localImage = it; onImageChanged?.invoke(it); compare = false },{ compare = it },toggle)
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val height = if (compact) (maxWidth / 2.45f).coerceIn(110.dp,215.dp) else maxWidth / 1.82f
+        preview(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(24.dp)),false) { expanded = true }
+    }
+    if (expanded) {
+        val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+        fun collapse() { visible.targetState = false }
+        LaunchedEffect(visible.isIdle,visible.targetState) {
+            if (visible.isIdle && !visible.targetState) expanded = false
+        }
+        Dialog(onDismissRequest = ::collapse, properties = DialogProperties(
+            usePlatformDefaultWidth = false,decorFitsSystemWindows = false)) {
+            AnimatedVisibility(visible,enter = if (motion) fadeIn(tween(160)) + scaleIn(tween(220),.8f)
+                else EnterTransition.None, exit = if (motion) fadeOut(tween(140)) + scaleOut(tween(160),.8f)
+                else ExitTransition.None) {
+                Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+                    preview(Modifier.fillMaxSize(),true,::collapse)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun PreviewContent(selected: Int, global: Int?, extra: ColorMatrix?, image: Int,
+    compare: Boolean, modifier: Modifier, full: Boolean, cache: android.util.LruCache<Int,ImageBitmap>,
+    pick: (Int) -> Unit, toggle: (Boolean) -> Unit, expand: () -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val before = pressed || compare
     val hint = s(R.string.hold)
@@ -46,13 +84,12 @@ fun Preview(selected: Int, global: Int?, modifier: Modifier = Modifier,
         ColorFilter.colorMatrix(matrix)
     }
     val resources = LocalResources.current
-    Box(modifier.fillMaxWidth().aspectRatio(if (compact) 2.45f else 1.82f)
-        .clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainer)) {
+    Box(modifier.background(if (full) Color.Black else cs.surfaceContainer)) {
         Crossfade(image, animationSpec = tween(if (LocalOptions.current.motion) 200 else 0),
             label = "photo", modifier = Modifier.matchParentSize().semantics {
                 contentDescription = title
                 stateDescription = status
-                onClick(hint) { compare = !compare; true }
+                onClick(hint) { toggle(!compare); true }
             }.pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     pressed = true
@@ -60,13 +97,14 @@ fun Preview(selected: Int, global: Int?, modifier: Modifier = Modifier,
                 })
             }) { index ->
             if (index in pictures.indices) {
-                val bitmap by produceState<ImageBitmap?>(null, index) {
-                    value = withContext(Dispatchers.IO) {
+                val bitmap by produceState<ImageBitmap?>(cache.get(index), index) {
+                    if (value == null) value = withContext(Dispatchers.IO) {
                         BitmapFactory.decodeResource(resources, pictures[index]).asImageBitmap()
-                    }
+                    }.also { cache.put(index,it) }
                 }
                 bitmap?.let {
-                    Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = filter)
+                    Image(it, null, Modifier.fillMaxSize(), contentScale = if (full) ContentScale.Fit else ContentScale.Crop,
+                        colorFilter = filter)
                 } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else {
                 Canvas(Modifier.fillMaxSize().graphicsLayer { colorFilter = filter }) {
@@ -84,18 +122,20 @@ fun Preview(selected: Int, global: Int?, modifier: Modifier = Modifier,
             }
         }
         val overlay = Color(0xDB0C0D0E)
-        Box(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
+        Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp,bottom = 6.dp,end = 60.dp)) {
             Surface(onClick = { menu = true }, color = overlay, contentColor = Color.White, shape = CircleShape) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(R.drawable.ic_photo_library, modifier = Modifier.size(18.dp))
-                    Text(title, Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelLarge)
+                    Text(title, Modifier.padding(horizontal = 6.dp).weight(1f,fill=false),
+                        maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge)
                     Glyph(R.drawable.ic_expand_more, modifier = Modifier.size(16.dp))
                 }
             }
             DropdownMenu(menu, { menu = false }) {
                 names.forEachIndexed { i, label ->
                     DropdownMenuItem(text = { Text(s(label)) },
-                        onClick = { menu = false; image = i; compare = false },
+                        onClick = { menu = false; pick(i) },
                         trailingIcon = if (i == image) ({ Glyph(R.drawable.ic_check, tint = cs.primary) }) else null)
                 }
             }
@@ -104,9 +144,15 @@ fun Preview(selected: Int, global: Int?, modifier: Modifier = Modifier,
             Text(status, Modifier.align(Alignment.TopCenter).padding(10.dp).background(overlay, CircleShape)
                 .padding(horizontal = 14.dp, vertical = 6.dp), color = Color.White)
         }
-        FilledIconToggleButton(compare, { compare = it },
+        FilledIconButton(expand, Modifier.align(Alignment.TopEnd).padding(6.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor=overlay,contentColor=Color.White)) {
+            Glyph(if (full) R.drawable.ic_collapse else R.drawable.ic_fullscreen,
+                s(if (full) R.string.preview_exit else R.string.preview_full))
+        }
+        FilledIconToggleButton(before,toggle,
             Modifier.align(Alignment.BottomEnd).padding(6.dp),
-            colors = IconButtonDefaults.filledIconToggleButtonColors(containerColor = overlay, contentColor = Color.White)) {
+            colors = IconButtonDefaults.filledIconToggleButtonColors(containerColor = overlay, contentColor = Color.White,
+                checkedContainerColor=cs.primary,checkedContentColor=cs.onPrimary)) {
             Glyph(R.drawable.ic_compare, hint)
         }
     }

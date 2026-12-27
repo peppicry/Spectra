@@ -41,7 +41,9 @@ class FocusService : AccessibilityService() {
                 it.connection.online && !it.connection.busy && it.identified != null &&
                     it.connection.write != Write.REFUSED
             }.distinctUntilChanged()) { data, ready -> Triple(data.prefs, data.catalog, ready) }
-                .distinctUntilChanged().collect { (prefs, _, ready) ->
+                .distinctUntilChangedBy { (p, catalog, ready) ->
+                    listOf(p.automation, p.exit, p.lock, p.settleMs, catalog, ready)
+                }.collect { (prefs, _, ready) ->
                     withContext(Dispatchers.Main.immediate) {
                         listen(prefs.automation && ready)
                         if (ready) schedule(immediate = !prefs.automation)

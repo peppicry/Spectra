@@ -29,3 +29,17 @@ The optional [accessibility service](../app/src/main/java/app/spectra/system/Foc
 When focus changes, Spectra waits for the configured focus delay. Another event during that delay replaces the pending choice. The last eligible app takes precedence, even when several windows are visible. A profile changes the entire display.
 
 When leaving an app, Spectra checks whether the current value still matches what it applied. If another tool changed the setting, Spectra leaves that change alone. A lost connection can delay restoration until access returns.
+
+## Color controls
+
+The [color picker](../app/src/main/java/app/spectra/ui/ColorPicker.kt) uses HSL for the wheel and all three sliders. It keeps the floating-point selection alongside the RGB value so repeated edits don’t accumulate rounding errors. Grays retain the previous hue. The HEX swatch shows the chosen RGB value even when the theme needs a lighter or darker tone for text.
+
+The [Lab](../app/src/main/java/app/spectra/lab/Laboratory.kt) builds a color matrix for the preview. Tap **Close** to save the four levels, matrix, photo and transition profile on your device. Swiping the sheet away discards your edits. Changing the theme or Lab settings doesn’t send a saturation command to the display.
+
+## Publishing an update
+
+1. Increase `versionCode` and set `versionName` in [app/build.gradle.kts](../app/build.gradle.kts).
+2. Sign the release APK with the existing Spectra key. For version `1.2.3`, use the tag `v1.2.3` and attach `Spectra-1.2.3-release.apk` to the GitHub release. The version in the file name needs to match the APK and tag.
+3. Use a pre-release for testing. Enable **Include pre-releases** on the test device. Open **Settings → App updates → Check now** to check the published asset.
+
+The [updater](../app/src/main/java/app/spectra/updates) checks the asset size and GitHub digest, inspects the package and signing certificates, and asks Android’s package installer to update Spectra. A manual install requires confirmation. Automatic installation is opt-in. If the installer requests user action, open **App updates** to continue. Settings exports omit update permissions and channel choices.

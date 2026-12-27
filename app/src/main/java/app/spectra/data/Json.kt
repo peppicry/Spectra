@@ -1,6 +1,7 @@
 package app.spectra.data
 
 import app.spectra.domain.*
+import app.spectra.updates.UpdateOptions
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -25,6 +26,22 @@ object Json {
         put("startup", p.startup); put("boot", p.boot); put("automation", p.automation)
         put("lock", p.lock.name); put("exit", p.exit.name); put("settleMs", p.settleMs)
         put("language", p.language)
+        put("recent",JSONArray(p.recent))
+        p.manualHsl?.let { put("hsl",JSONArray(listOf(it.hue,it.saturation,it.lightness))) }
+        put("updates", JSONObject().apply {
+            put("automatic", p.updates.automatic)
+            put("download", p.updates.download)
+            put("wifiOnly", p.updates.wifiOnly)
+            put("install", p.updates.install)
+            put("beta", p.updates.beta)
+        })
+        put("lab", JSONObject().apply {
+            put("levels", JSONArray(p.lab.levels))
+            put("matrix", p.lab.matrix)
+            put("cells", JSONArray(p.lab.cells))
+            put("transition", p.lab.transition)
+            put("image", p.lab.image)
+        })
     }.toString()
 
     fun preferences(raw: String) = with(JSONObject(raw)) {
@@ -36,7 +53,30 @@ object Json {
             bool("haptics"), bool("motion"), Access.valueOf(text("access")), bool("realtime"),
             bool("startup"), bool("boot"), bool("automation"), Lock.valueOf(text("lock")),
             Exit.valueOf(text("exit")), integer("settleMs", 80..1500),
-            text("language").also { require(it in listOf("", "pt-BR", "de", "en")) })
+            text("language").also { require(it in listOf("", "pt-BR", "de", "en")) },
+            if (has("lab")) lab(getJSONObject("lab")) else LabSettings(),
+            if (has("updates")) updates(getJSONObject("updates")) else UpdateOptions(),
+            if (has("recent")) getJSONArray("recent").let { recent ->
+                require(recent.length() <= 8)
+                List(recent.length()) { (recent.get(it) as Int).also { x -> require(x in 0..0xffffff) } }.distinct()
+            } else emptyList(),
+            if (has("hsl")) getJSONArray("hsl").let { data ->
+                require(data.length() == 3)
+                fun number(i: Int) = (data.get(i) as Number).toFloat()
+                Hsl(number(0),number(1),number(2)).takeIf { it.toRgb() == getInt("accent") }
+            } else null)
+    }
+
+    private fun updates(obj: JSONObject): UpdateOptions = with(obj) {
+        UpdateOptions(bool("automatic"),bool("download"),bool("wifiOnly"),bool("install"),bool("beta"))
+    }
+
+    private fun lab(obj: JSONObject): LabSettings = with(obj) {
+        val levels = getJSONArray("levels")
+        val cells = getJSONArray("cells")
+        require(levels.length() == 4 && cells.length() == 9)
+        LabSettings(List(4) { levels.get(it) as Int }, bool("matrix"),
+            List(9) { cells.get(it) as String }, ref("transition"), integer("image", 0..6))
     }
 
     fun encode(c: Catalog) = JSONObject().apply {

@@ -13,6 +13,7 @@ import rikka.shizuku.Shizuku
 class Spectra : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val repo by lazy { Repository(this, scope) }
+    val updates by lazy { app.spectra.updates.UpdateController(this) }
     val controller by lazy {
         DisplayController(scope, { value ->
             if (repo.ready().original == null) repo.capture(value)
@@ -31,6 +32,7 @@ class Spectra : Application() {
     override fun onCreate() {
         super.onCreate()
         integrations()
+        updates.start()
         Shizuku.addBinderDeadListener {
             if (controller.state.value.connection.method in listOf(Access.SYSTEM, Access.SHIZUKU)) controller.disconnect()
         }

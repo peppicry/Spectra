@@ -54,14 +54,22 @@ import kotlinx.coroutines.launch
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).background(rgb(p.color),CircleShape), contentAlignment = Alignment.Center) {
-                        Glyph(if (selected) R.drawable.ic_check else p.symbol.icon, tint = ink(rgb(p.color)))
+                        Glyph(p.symbol.icon, tint = ink(rgb(p.color)))
+                        androidx.compose.animation.AnimatedVisibility(selected,Modifier.align(Alignment.BottomEnd),
+                            enter = scaleIn(if (motion) tween(180) else snap()),
+                            exit = scaleOut(if (motion) tween(100) else snap())) {
+                            Box(Modifier.size(18.dp).background(cs.primary,CircleShape)
+                                .border(1.dp,surface,CircleShape),contentAlignment = Alignment.Center) {
+                                Glyph(R.drawable.ic_check,tint = cs.onPrimary,modifier=Modifier.size(14.dp))
+                            }
+                        }
                     }
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                         Text(listOfNotNull(factor(p.value), if (selected) s(R.string.active) else null,
                             if (catalog.standard == p.id) s(R.string.default_label) else null,
                             if (count > 0) pluralStringResource(R.plurals.app_count, count, count) else null)
-                            .joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
+                            .joinToString(" · "), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             color = legible(cs.onSurfaceVariant,surface))
                     }
                     Action(if (p.favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
@@ -84,9 +92,10 @@ import kotlinx.coroutines.launch
                                     name = ctx.getString(R.string.copy_name, title.take(48)), favorite = false)
                                 model.profiles { it.copy(profiles = it.profiles + copy) }
                             })
-                            DropdownMenuItem({ Text(s(R.string.make_default)) }, {
+                            DropdownMenuItem({ Text(s(if (p.id == catalog.standard) R.string.standard else R.string.make_default)) }, {
                                 close(); model.profiles { it.copy(standard = p.id) }
-                            })
+                            },enabled = p.id != catalog.standard, trailingIcon = if (p.id == catalog.standard)
+                                ({ Glyph(R.drawable.ic_pin,tint=cs.primary,modifier=Modifier.size(18.dp)) }) else null)
                             DropdownMenuItem({ Text(s(R.string.assign)) }, { close(); assign(p.id) })
                             DropdownMenuItem({ Text(s(R.string.delete_item), color = cs.error) }, {
                                 close(); deleting = p.id

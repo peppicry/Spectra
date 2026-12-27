@@ -44,14 +44,18 @@ class MainActivity : AppCompatActivity() {
                             AppCompatDelegate.setApplicationLocales(locales)
                     }
                     val snackbar = remember { SnackbarHostState() }
-                    var page by rememberSaveable { mutableStateOf(
-                        if (intent.action == "app.spectra.PROFILES") Page.PROFILES else Page.HOME) }
+                    var page by rememberSaveable { mutableStateOf(when (intent.action) {
+                        "app.spectra.PROFILES" -> Page.PROFILES
+                        "app.spectra.UPDATES" -> Page.SETTINGS
+                        else -> Page.HOME
+                    }) }
                     var shortcut by rememberSaveable { mutableStateOf(intent.getStringExtra("favorite")) }
                     records.catalog.find(shortcut)?.takeIf { it.favorite }?.let { p ->
                         Confirm(p.title(),s(R.string.saturation) + " · " + factor(p.value),R.string.apply,
                             { shortcut = null }) { model.apply(p.value,p.id) }
                     }
-                    var sheet by rememberSaveable { mutableStateOf("") }
+                    var sheet by rememberSaveable { mutableStateOf(
+                        if (intent.action == "app.spectra.UPDATES") "updates" else "") }
                     var menu by remember { mutableStateOf(false) }
                     var assign by rememberSaveable { mutableStateOf<String?>(null) }
                     val ctx = LocalResources.current
@@ -79,15 +83,18 @@ class MainActivity : AppCompatActivity() {
                             Page.PROFILES -> Profiles(model,records.catalog,snackbar) { assign = it; page = Page.APPS }
                             Page.APPS -> Apps(model,records,assign) { assign = null }
                             Page.SETTINGS -> SettingsScreen(model,records,{ sheet = "access" },
-                                { sheet = "appearance" },{ sheet = "lab" })
+                                { sheet = "appearance" },{ sheet = "lab" },{ sheet = "updates" })
                         }
                     }
                     when (sheet) {
                         "access" -> AccessSheet(model) { sheet = "" }
+                        "updates" -> UpdateSheet(model, records.prefs.updates) { sheet = "" }
                         "lab" -> {
                             val display by model.display.collectAsStateWithLifecycle()
                             app.spectra.lab.Laboratory(records.catalog,display.current.takeUnless {
-                                display.connection.local }) { sheet = "" }
+                                display.connection.local }, records.prefs.lab, { settings ->
+                                model.save { it.copy(lab = settings) }
+                            }) { sheet = "" }
                         }
                         "appearance" -> Appearance(model,records.prefs) { sheet = "" }
                     }
@@ -102,5 +109,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         model.app.launchIO { model.app.start(true) }
+        model.app.updates.onForeground()
     }
 }

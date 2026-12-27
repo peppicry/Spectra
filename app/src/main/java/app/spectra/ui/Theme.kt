@@ -15,16 +15,20 @@ fun rgb(hex: Int) = Color(hex or 0xff000000.toInt())
 fun ink(bg: Color) = if (bg.luminance() > .179f) Color.Black else Color.White
 fun legible(color: Color, surface: Color, target: Float = 4.6f): Color {
     var c = color
+    val y = surface.luminance()
+    val foreground = if (y > .179f) Color.Black else Color.White
     repeat(24) {
         val x = c.luminance()
-        val y = surface.luminance()
         if ((maxOf(x, y) + .05f) / (minOf(x, y) + .05f) >= target) return c
-        c = lerp(c, ink(surface), .1f)
+        c = lerp(c, foreground, .1f)
     }
-    return ink(surface)
+    return foreground
 }
 
-val LocalOptions = staticCompositionLocalOf { Preferences() }
+data class UiOptions(val motion: Boolean = true, val haptics: Boolean = true, val colors: List<Int> = emptyList())
+val LocalOptions = compositionLocalOf { UiOptions() }
+private val baseDark by lazy { darkColorScheme() }
+private val baseLight by lazy { lightColorScheme() }
 private object Instant : MotionScheme {
     override fun <T> defaultSpatialSpec() = snap<T>()
     override fun <T> fastSpatialSpec() = snap<T>()
@@ -45,7 +49,7 @@ fun scheme(context: Context, p: Preferences, dark: Boolean): ColorScheme {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }.getOrNull() else null
     if (dynamic != null && !amoled) return dynamic
-    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val base = if (dark) baseDark else baseLight
     val bg = if (amoled) Color.Black else if (dark) rgb(0x101112) else rgb(0xFAFAF9)
     val fg = ink(bg)
     val surface = if (amoled) rgb(0x101010) else lerp(bg, fg, .025f)
@@ -78,8 +82,10 @@ fun SpectraTheme(p: Preferences, content: @Composable () -> Unit) {
     }
     val ctx = LocalContext.current
     val colors = remember(ctx, p.theme, p.accent, p.dynamic, dark) { scheme(ctx, p, dark) }
-    CompositionLocalProvider(LocalOptions provides p) {
+    val motion = remember(p.motion) { if (p.motion) MotionScheme.expressive() else Instant }
+    val options = remember(p.motion,p.haptics,p.colors) { UiOptions(p.motion,p.haptics,p.colors) }
+    CompositionLocalProvider(LocalOptions provides options) {
         MaterialExpressiveTheme(colorScheme = colors,
-            motionScheme = if (p.motion) MotionScheme.expressive() else Instant, content = content)
+            motionScheme = motion, content = content)
     }
 }

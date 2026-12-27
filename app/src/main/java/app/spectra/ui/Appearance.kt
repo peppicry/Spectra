@@ -1,44 +1,51 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package app.spectra.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
 import app.spectra.R
 import app.spectra.MainModel
 import app.spectra.domain.*
-import java.util.Locale
-import kotlin.math.*
-
-private fun hex(value: Int) = String.format(Locale.ROOT, "#%06X", value)
-private fun hsl(color: Int) = FloatArray(3).also { ColorUtils.colorToHSL(color, it) }
-private fun color(h: Float, s: Float, l: Float) = ColorUtils.HSLToColor(floatArrayOf(h,s,l)) and 0xffffff
 
 @Composable fun Swatches(colors: List<Int>, selected: Int, onPick: (Int) -> Unit) {
     val names = s(R.string.palette_names).split(',')
-    FlowRow {
-        colors.forEach { swatch ->
-            val label = names.getOrNull(swatches.indexOf(swatch)) ?: hex(swatch)
-            Box(Modifier.size(48.dp).clip(CircleShape).clickable { onPick(swatch) }
-                .semantics { contentDescription = label; this.selected = selected == swatch },
-                contentAlignment = Alignment.Center) {
-                Box(Modifier.size(36.dp).background(rgb(swatch), CircleShape)
-                    .border(1.dp, cs.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
-                    if (selected == swatch) Glyph(R.drawable.ic_check, tint = ink(rgb(swatch)))
+    val motion = LocalOptions.current.motion
+    val pulse = feedback()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = (maxWidth / 48.dp).toInt().coerceIn(1,8)
+        val count = if (colors.size == 8 && columns in 4..7) 4 else columns
+        val width = (maxWidth / count).coerceAtMost(84.dp)
+        FlowRow(Modifier.fillMaxWidth(),maxItemsInEachRow = count,
+            horizontalArrangement = if (colors.size >= count) Arrangement.Center else Arrangement.Start) {
+            colors.forEach { swatch ->
+                val label = names.getOrNull(swatches.indexOf(swatch)) ?: hex(swatch)
+                val checked = selected == swatch
+                val scale by animateFloatAsState(if (checked) 1.12f else 1f,
+                    if (motion) tween(150) else snap(),label = "swatch")
+                Box(Modifier.width(width).height(50.dp).clip(CircleShape).clickable { pulse(); onPick(swatch) }
+                    .semantics { contentDescription = label; this.selected = checked },
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(35.dp).scale(scale).background(rgb(swatch), CircleShape)
+                        .border(1.dp, cs.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
+                        if (checked) Glyph(R.drawable.ic_check,tint = ink(rgb(swatch)))
+                    }
                 }
             }
         }
@@ -49,103 +56,131 @@ private fun color(h: Float, s: Float, l: Float) = ColorUtils.HSLToColor(floatArr
 fun Appearance(model: MainModel, initial: Preferences, dismiss: () -> Unit) {
     var p by remember { mutableStateOf(model.draft.value ?: initial) }
     var code by rememberSaveable { mutableStateOf(hex(p.accent)) }
-    val start = remember { hsl(p.accent) }
-    var hue by rememberSaveable { mutableFloatStateOf(start[0]) }
-    var sat by rememberSaveable { mutableFloatStateOf(start[1]) }
-    var light by rememberSaveable { mutableFloatStateOf(start[2]) }
-    fun set(v: Preferences) { p = v; model.draft.value = v }
-    fun pick(v: Int, replace: Boolean = true) {
-        set(p.copy(accent = v, dynamic = false))
-        if (replace) code = hex(v)
-        val a = hsl(v)
-        hue = a[0]; sat = a[1]; light = a[2]
+    var picked by rememberSaveable { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val focus = LocalFocusManager.current
+    val available = remember(ctx) { supportsDynamic(ctx) }
+    val dynamic = available && p.dynamic
+    val hsl = remember(p.accent,p.manualHsl) { Hsl.fromRgb(p.accent,p.manualHsl) }
+    val valid = parseHex(code) != null
+    fun set(next: Preferences) {
+        p = next
+        model.draft.value = next
     }
-    fun slide(h: Float = hue, a: Float = sat, l: Float = light) {
-        hue = h; sat = a; light = l
-        val v = color(h,a,l)
-        code = hex(v)
-        set(p.copy(accent = v, dynamic = false))
+    fun slide(next: Hsl, normalize: Boolean = true) {
+        val color = next.toRgb()
+        if (normalize) code = hex(color)
+        picked = true
+        set(p.copy(accent = color,manualHsl = next,dynamic = false))
+    }
+    fun pick(color: Int) {
+        focus.clearFocus()
+        slide(Hsl.fromRgb(color,hsl))
     }
     fun close() { model.draft.value = null; dismiss() }
-    val valid = code.matches(Regex("#?[0-9A-Fa-f]{6}"))
+    fun commit() {
+        val final = p
+        val history = if (picked && !dynamic) rememberColor(final.recent,final.accent) else final.recent
+        val job = model.save { it.copy(theme = final.theme, accent = final.accent, dynamic = final.dynamic,
+            colors = final.colors, recent = history, manualHsl = final.manualHsl,
+            haptics = final.haptics, motion = final.motion) }
+        dismiss()
+        job.invokeOnCompletion { model.draft.compareAndSet(final,null) }
+    }
     ModalBottomSheet(onDismissRequest = ::close, sheetState = fullSheetState()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).imePadding().padding(bottom = 14.dp)) {
-            Text(s(R.string.appearance), style = MaterialTheme.typography.headlineSmall)
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).imePadding()) {
+            Text(s(R.string.appearance),style = MaterialTheme.typography.headlineSmall)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Pick(R.string.theme, listOf(R.string.system_theme, R.string.light, R.string.dark, R.string.amoled).map { s(it) },
                     p.theme.ordinal) { set(p.copy(theme = Theme.entries[it])) }
-                if (supportsDynamic(LocalContext.current)) Toggle(R.string.dynamic, p.dynamic) { set(p.copy(dynamic = it)) }
-                Section(R.string.accent)
-                Swatches(swatches, p.accent) { pick(it) }
-                if (p.colors.isNotEmpty()) {
-                    Section(R.string.favorites)
-                    Swatches(p.colors, p.accent) { pick(it) }
+                if (available) Toggle(R.string.dynamic,dynamic,if (dynamic) s(R.string.dynamic_active) else null) {
+                    focus.clearFocus()
+                    code = hex(p.accent)
+                    set(p.copy(dynamic = it))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(42.dp).background(rgb(p.accent),CircleShape).border(1.dp, cs.outline, CircleShape))
-                    OutlinedTextField(code, { text ->
-                        if (text.length <= 7) {
-                            code = text
-                            if (text.matches(Regex("#?[0-9A-Fa-f]{6}"))) pick(text.removePrefix("#").toInt(16), false)
-                        }
-                    }, Modifier.weight(1f), label = { Text(s(R.string.hex)) }, isError = !valid, singleLine = true)
-                    val saved = p.accent in p.colors
-                    Action(if (saved) R.drawable.ic_star else R.drawable.ic_star_outline,
-                        if (saved) R.string.unfavorite else R.string.favorite, if (saved) cs.primary else cs.onSurface) {
-                        set(p.copy(colors = if (saved) p.colors - p.accent else (listOf(p.accent) + p.colors).take(32)))
+                Reveal(!dynamic) {
+                    Section(R.string.accent)
+                    Text(s(R.string.preset_colors),Modifier.padding(start=4.dp,top=6.dp,bottom=4.dp),
+                        style = MaterialTheme.typography.labelLarge,color = cs.onSurfaceVariant)
+                    Swatches(swatches,p.accent,::pick)
+                    if (p.colors.isNotEmpty()) {
+                        Section(R.string.favorites)
+                        Swatches(p.colors,p.accent,::pick)
                     }
+                    if (p.recent.isNotEmpty()) {
+                        FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
+                            itemVerticalAlignment=Alignment.CenterVertically) {
+                            Section(R.string.recent_colors)
+                            TextButton({ picked = false; set(p.copy(recent = emptyList())) }) {
+                                Text(s(R.string.clear_recent))
+                            }
+                        }
+                        Swatches(p.recent,p.accent,::pick)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    HexInput(code,p.accent,p.accent in p.colors,{ raw ->
+                        code = raw
+                        parseHex(raw)?.let { slide(Hsl.fromRgb(it,hsl),normalize = false) }
+                    },{ code = hex(p.accent) }) {
+                        val favorites = if (p.accent in p.colors) p.colors - p.accent
+                            else listOf(p.accent) + p.colors
+                        set(p.copy(colors = favorites.distinct().take(32)))
+                    }
+                    ColorPicker(hsl) { slide(it) }
+                    val canReset = p.accent != ACID || !valid
+                    OutlinedButton({ pick(ACID) },Modifier.fillMaxWidth().heightIn(min=48.dp),
+                        enabled = canReset, colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
+                        border = BorderStroke(1.dp,if (canReset) cs.outline else cs.outlineVariant)) {
+                        Glyph(R.drawable.ic_restart_alt,modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(s(R.string.restore_palette))
+                    }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Wheel(hue, sat, light, Modifier.align(Alignment.CenterHorizontally)) { h, a -> slide(h,a) }
-                ColorAxis(R.string.hue, hue / 360) { slide(h = it * 360) }
-                ColorAxis(R.string.saturation, sat) { slide(a = it) }
-                ColorAxis(R.string.brightness, light) { slide(l = it) }
-                OutlinedButton({ pick(ACID) }) { Text(s(R.string.restore_palette)) }
                 Toggle(R.string.motion, p.motion) { set(p.copy(motion = it)) }
                 Toggle(R.string.haptics, p.haptics) { set(p.copy(haptics = it)) }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(::close) { Text(s(R.string.cancel)) }
-                Button({ model.save { it.copy(theme = p.theme, accent = p.accent, dynamic = p.dynamic,
-                    colors = p.colors, haptics = p.haptics, motion = p.motion) }; close() }, enabled = valid) { Text(s(R.string.save)) }
-            }
+            FooterActions(R.string.cancel,R.string.save,::close,::commit,primaryEnabled = dynamic || valid)
         }
     }
 }
 
-@Composable private fun ColorAxis(name: Int, value: Float, change: (Float) -> Unit) {
-    val title = s(name)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, Modifier.weight(.42f), style = MaterialTheme.typography.labelLarge)
-        Slider(controlledSlider(value), change, Modifier.weight(.58f).semantics { contentDescription = title })
+@Composable private fun HexInput(code: String, accent: Int, favorite: Boolean,
+                                 edit: (String) -> Unit, normalize: () -> Unit, star: () -> Unit) {
+    val ctx = LocalContext.current
+    val focus = LocalFocusManager.current
+    var editing by remember { mutableStateOf(false) }
+    val valid = parseHex(code) != null
+    val incomplete = code.removePrefix("#").let { digits ->
+        digits.length < 6 && digits.all { it in "0123456789abcdefABCDEF" }
     }
-}
-
-@Composable private fun Wheel(hue: Float, sat: Float, light: Float, modifier: Modifier,
-                              pick: (Float, Float) -> Unit) {
-    val title = s(R.string.color_wheel)
-    val choose by rememberUpdatedState(pick)
-    val brush = remember(light) { Brush.sweepGradient((0..6).map { rgb(color(it * 60f,1f,light)) }) }
-    val gray = rgb(color(0f,0f,light))
-    Canvas(modifier.size(205.dp).semantics { contentDescription = title }.pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown()
-            val r = size.width / 2f
-            fun sample(pt: Offset) {
-                val v = pt - Offset(r,r)
-                choose(((atan2(v.y,v.x)*180/PI).toFloat()+360)%360, (v.getDistance()/r).coerceIn(0f,1f))
+    val error = !valid && (!editing || !incomplete)
+    val pulse = feedback()
+    val copyLabel = s(R.string.hex)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(38.dp).background(rgb(accent),CircleShape).border(1.dp,cs.outline,CircleShape))
+        OutlinedTextField(code, { text -> edit(text.trim().take(24)) },
+            Modifier.padding(start=6.dp).weight(1f).testTag("hex").onFocusChanged {
+                if (editing && !it.isFocused && valid) normalize()
+                editing = it.isFocused
+            }, label = { Text(s(R.string.hex)) }, isError = error, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false,
+                imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+        IconButton({
+            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(
+                ClipData.newPlainText(copyLabel,hex(accent)))
+            Toast.makeText(ctx,R.string.copied_hex,Toast.LENGTH_SHORT).show()
+        },enabled = valid) { Glyph(R.drawable.ic_copy,s(R.string.copy_hex)) }
+        IconButton({ pulse(); star() },enabled = valid) {
+            Crossfade(favorite, animationSpec = if (LocalOptions.current.motion) tween(150) else snap(),
+                label = "favorite") { saved ->
+                Glyph(if (saved) R.drawable.ic_star else R.drawable.ic_star_outline,
+                    s(if (saved) R.string.unfavorite else R.string.favorite),
+                    if (valid && saved) cs.primary else LocalContentColor.current)
             }
-            sample(down.position)
-            down.consume()
-            drag(down.id) { sample(it.position); it.consume() }
         }
-    }) {
-        val r = size.minDimension / 2
-        drawCircle(brush, r)
-        drawCircle(Brush.radialGradient(listOf(gray, gray.copy(alpha = 0f)), radius = r),r)
-        val angle = hue / 180f * PI.toFloat()
-        val point = center + Offset(cos(angle),sin(angle)) * (sat*r)
-        drawCircle(Color.Black, 9.dp.toPx(), point, style = Stroke(4.dp.toPx()))
-        drawCircle(Color.White, 9.dp.toPx(), point, style = Stroke(2.dp.toPx()))
     }
+    if (error) Text(s(R.string.invalid_hex),Modifier.padding(start=4.dp,top=5.dp),
+        color = cs.error,style = MaterialTheme.typography.bodySmall)
 }

@@ -29,6 +29,7 @@ signing.properties
 
 # Local notes
 /.impeccable/
+/.codex-attachments/
 /PRODUCT.md
 /DESIGN.md
 /INVESTIGACAO.md

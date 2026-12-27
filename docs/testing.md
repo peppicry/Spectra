@@ -1,6 +1,20 @@
-# Spectra 0.1.0 test results
+# Spectra test results
 
-## Manual and real-time adjustments
+## 0.2.0
+
+All 27 [unit tests](../app/src/test/java/app/spectra) passed on a clean build. They cover color conversion, gradient endpoints, neutral colors, settings migration, the local preview, display controls, automation and update selection. The RGB round trip samples over 66,000 colors.
+
+On an Android 16 emulator, all nine [UI tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed. They include changing and canceling a custom palette, saving favorites, reopening the Lab, editing matrix values, expanding a photo, and changing update preferences. The layout was also checked in portrait and landscape with gesture navigation and with the keyboard open in the Lab.
+
+The emulator fetched the public release history and identified 0.1.0 as a pre-release. Android registered a periodic job. A separate local test used a cached debug APK signed with the same debug key and a matching test release entry. Spectra checked the APK and submitted it to Android. After confirmation, Android reported `app.spectra` as the installer.
+
+The signed 0.2.0 APK passed signature and alignment checks. Its certificate matches 0.1.0. Updating the signed 0.1.0 installation in place preserved both the Brazilian Portuguese language setting and the selected Cyber Cyan accent (`#00F5FF`). Android lint reported 20 warnings and no errors. The [screenshots](screenshots) show the signed APK running in English in Demo mode.
+
+The test did not cover unattended installation or downloading a newer signed release from GitHub. Those checks need an eligible device and a new release. Haptics, sustained high-refresh-rate dragging and privileged display changes still need a physical device for 0.2.0.
+
+## 0.1.0
+
+### Manual and real-time adjustments
 
 The test started at 1.20 with Extra dim on. Shizuku could read the value over ADB. Changing it required System permissions (UID 1000).
 
@@ -19,14 +33,13 @@ Both restores matched all 16 entries of the initial color matrix at the precisio
 
 Spectra reads the transform Android applies during composition. Measuring color accuracy at the panel would require a colorimeter.
 
-## Emulators and automated tests
+### Emulators and automated tests
 
 - All 19 [unit tests](../app/src/test/java/app/spectra) passed. The matrix tests cover all 201 slider positions at two brightness levels.
 - All five [instrumented tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed on an Android 17 emulator. They cover demo adjustments, profiles, app assignments, backups, themes and language changes.
 - On the Android 17 emulator, the shell could read the matrix but could not change it. A separate root check outside Spectra exercised [eight saturation values](../app/src/test/resources/surface-android17.txt) and restored the starting value.
-- The [README screenshots](screenshots) come from the signed APK running in English on a clean Android 16 emulator.
 
-## Still to check
+### Still to check
 
 The physical test covered small manual steps and real-time adjustments. It did not cover HDR, multiple displays, continuous dragging, losing access during a write, or the full automation cycle through screen lock and reboot. The in-app root connection also needs a test with an authorized root manager.
 

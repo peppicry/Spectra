@@ -7,6 +7,9 @@ import android.provider.Settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -98,22 +101,29 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { AutomationPanel(model,data.prefs) }
         item {
-            Column {
+            Column(Modifier.fillMaxWidth().padding(top=6.dp,bottom=4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (forced != null) InputChip(true,finishAssign,
                     label = { Text(s(R.string.assign_to,forced.title())) }, trailingIcon = {
                         Glyph(R.drawable.ic_close,s(R.string.close)) })
-                OutlinedTextField(query,{ query = it }, Modifier.fillMaxWidth(),
+                OutlinedTextField(query,{ query = it }, Modifier.fillMaxWidth(),shape=CircleShape,
+                    colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=cs.surfaceContainer,
+                        unfocusedBorderColor=cs.outlineVariant,focusedContainerColor=cs.surface),
                     label = { Text(s(R.string.search)) }, singleLine = true,
                     leadingIcon = { Glyph(R.drawable.ic_search) },
                     trailingIcon = if (query.isNotEmpty()) ({ Action(R.drawable.ic_close,R.string.close) { query = "" } }) else null)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
                     SingleChoiceSegmentedButtonRow {
                         listOf(R.string.all_apps,R.string.configured).forEachIndexed { index, label ->
                             SegmentedButton(selected = configured == (index == 1), onClick = { configured = index == 1 },
                                 shape = SegmentedButtonDefaults.itemShape(index,2)) { Text(s(label)) }
                         }
                     }
-                    FilterChip(system,{ system = !system },{ Text(s(R.string.show_system)) })
+                    FilterChip(system,{ system = !system },{ Text(s(R.string.show_system)) },
+                        shape=CircleShape,leadingIcon = if (system) ({
+                            Glyph(R.drawable.ic_check,modifier=Modifier.size(18.dp))
+                        }) else null)
                 }
             }
         }
@@ -129,8 +139,16 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
             }
             ListItem(content = { Text(row.name) }, supportingContent = {
                 Column {
-                    Text(row.pkg,style = MaterialTheme.typography.bodySmall)
-                    if (profile != null) Text(profile.title() + " · " + factor(profile.value), color = cs.primary)
+                    Text(row.pkg,style = MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if (profile != null) Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Glyph(profile.symbol.icon,tint=legible(rgb(profile.color),cs.surfaceContainer,3f),
+                            modifier=Modifier.size(16.dp))
+                        Text(profile.title(),Modifier.weight(1f,false),maxLines=1,overflow=TextOverflow.Ellipsis,
+                            color=if (link?.enabled == true) cs.primary else cs.onSurfaceVariant,
+                            style=MaterialTheme.typography.labelLarge)
+                        Text(factor(profile.value),style=MaterialTheme.typography.labelMedium)
+                    }
                 }
             }, leadingContent = {
                 bitmap?.let { Image(it,null,Modifier.size(42.dp)) } ?: Glyph(R.drawable.ic_apps)
@@ -141,8 +159,8 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                         c.copy(links = c.links + (row.pkg to link.copy(enabled = on)))
                     } },Modifier.semantics { contentDescription = description })
                 } else Glyph(R.drawable.ic_add, s(R.string.choose))
-            }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable {
+            }, colors = ListItemDefaults.colors(containerColor = if (link != null) cs.surfaceContainer else Color.Transparent),
+                modifier = Modifier.clip(MaterialTheme.shapes.large).clickable {
                     if (forced == null) pkg = row.pkg
                     else associate(row.pkg, forced.id.takeUnless { link?.profile == forced.id })
                 })

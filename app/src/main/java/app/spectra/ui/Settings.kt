@@ -22,13 +22,14 @@ import kotlinx.coroutines.*
 
 @Composable private fun Entry(text: Int, icon: Int, note: String? = null, click: () -> Unit) {
     ListItem(content = { Text(s(text)) }, leadingContent = { Glyph(icon, tint = cs.onSurfaceVariant) },
-        supportingContent = note?.let { { Text(it) } }, trailingContent = { Glyph(R.drawable.ic_chevron_right) },
+        supportingContent = note?.let { { Text(it,style=MaterialTheme.typography.bodySmall) } },
+        trailingContent = { Glyph(R.drawable.ic_chevron_right,tint=cs.onSurfaceVariant) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable(onClick = click))
 }
 
 @Composable
 fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
-                   appearance: () -> Unit, lab: () -> Unit) {
+                   appearance: () -> Unit, lab: () -> Unit, updates: () -> Unit) {
     val p = records.prefs
     val c = records.catalog
     val display by model.display.collectAsStateWithLifecycle()
@@ -43,7 +44,7 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
         if (it != null) model.transfer(it,false,profiles)
     }
     val themes = listOf(R.string.system_theme,R.string.light,R.string.dark,R.string.amoled)
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(horizontal=16.dp,vertical=12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Section(R.string.general) }
         item {
             Panel {
@@ -62,7 +63,8 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
         item { Section(R.string.appearance) }
         item {
             Panel {
-                Entry(R.string.theme_colors,R.drawable.ic_palette,s(themes[p.theme.ordinal]),appearance)
+                Entry(R.string.theme_colors,R.drawable.ic_palette,listOfNotNull(s(themes[p.theme.ordinal]),
+                    s(R.string.dynamic).takeIf { p.dynamic && supportsDynamic(LocalContext.current) }).joinToString(" · "),appearance)
                 Toggle(R.string.motion,p.motion) { on -> model.save { it.copy(motion = on) } }
                 Toggle(R.string.haptics,p.haptics) { on -> model.save { it.copy(haptics = on) } }
             }
@@ -89,6 +91,15 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
                 Pick(R.string.delay_label,delays.map { s(R.string.ms,it) },delays.indexOf(p.settleMs)) { i ->
                     model.save { it.copy(settleMs = delays[i]) }
                 }
+            }
+        }
+        item { Section(R.string.updates) }
+        item {
+            val status by model.app.updates.state.collectAsStateWithLifecycle()
+            Panel {
+                Entry(R.string.manage_updates, R.drawable.ic_file_download,
+                    status.offer?.let { s(R.string.update_version, it.name) }
+                        ?: s(R.string.build_info,BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE), updates)
             }
         }
         item { Section(R.string.data) }

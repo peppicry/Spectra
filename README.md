@@ -4,12 +4,14 @@
 
 Spectra lets you set saturation for the whole display or save profiles for individual apps. For example, you can keep photos at 1.00, switch to 1.35 in a game and go back to your previous setting when you leave.
 
-**[Download the signed APK](https://github.com/peppicry/Spectra/releases/download/v0.1.0/Spectra-0.1.0-release.apk)** · [0.1.0 pre-release](https://github.com/peppicry/Spectra/releases/tag/v0.1.0) · [Test results](docs/testing.md)
+**[Download Spectra 0.2.0](https://github.com/peppicry/Spectra/releases/download/v0.2.0/Spectra-0.2.0-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.2.0) · [Test results](docs/testing.md)
+
+If you’re using 0.1.0, install the signed APK over your current copy to keep your profiles and settings. This is the first version with an in-app updater.
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation slider, photo preview and favorite profiles">
   <img src="docs/screenshots/profiles.png" width="31%" alt="Profiles with their saturation values">
-  <img src="docs/screenshots/appearance.png" width="31%" alt="AMOLED theme, accent colors and color wheel">
+  <img src="docs/screenshots/lab.png" width="31%" alt="Lab photo preview with separate red, green and blue sliders">
 </p>
 
 ## Try it first
@@ -44,11 +46,26 @@ If you already have root access, you can select **Root** in Spectra instead.
 - In **Settings**, choose what happens when you leave an app or lock the screen. You can also export profiles and settings to separate JSON files.
 - The Quick Settings tile cycles through favorites. Home screen widgets give you quick access to profiles and saturation controls.
 
-## Appearance and privacy
+## Appearance and Lab
 
-Spectra runs offline, with no ads or analytics. The optional accessibility service uses window change events to identify the focused app. It doesn’t read screen content or keep a usage history. Profile backups include the package names of apps you’ve assigned.
+In **Settings → Theme and colors**, pick a preset, paste a HEX code or use the color wheel. Tap a number to set the hue, saturation or lightness. Star a color to keep it handy. Spectra remembers the last eight custom colors you saved.
 
-The theme and accent color affect Spectra’s interface only. Contrast, RGB gain and custom matrices in **Lab** are limited to the preview.
+<p align="center">
+  <img src="docs/screenshots/appearance.png" width="31%" alt="AMOLED theme with the Acid Green preset selected">
+  <img src="docs/screenshots/hsl.png" width="31%" alt="Color wheel and gradients for hue, saturation and lightness">
+</p>
+
+Tap **Save** to keep your theme. **Cancel** or swipe down to discard your changes. If you turn on **Dynamic colors**, Spectra keeps your manual palette for when you switch back.
+
+In **Lab**, try different contrast and RGB levels, edit the color matrix or preview a gradual transition to a profile. Hold the photo to compare it with the original, or tap the top-right button to see it full screen. **Close** saves your Lab settings. These adjustments only affect the preview.
+
+## Updates and privacy
+
+To get the next pre-release, go to **Settings → App updates** and turn on **Include pre-releases**. Tap **Check now** to see what’s available.
+
+By default, Spectra checks GitHub for stable releases about every six hours and downloads updates over Wi-Fi. Android schedules the checks, so the timing can vary. You can turn off automatic checks or enable **Install automatically**. Android may still ask you to confirm. Spectra checks the APK’s SHA-256 digest, package name, version and signing certificate before installation.
+
+Display controls and profiles work offline. Update requests go to GitHub without your profiles, settings or app list. There are no ads or analytics. The optional accessibility service uses window change events to identify the focused app. It doesn’t read screen content or keep a usage history. Profile backups include the package names of apps you’ve assigned.
 
 Available in English, Brazilian Portuguese and German.
 

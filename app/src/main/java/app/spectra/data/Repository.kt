@@ -69,11 +69,13 @@ class Repository(private val context: Context, scope: CoroutineScope) {
                 catalog { c }
             } else {
                 val p = Json.preferences(text)
-                preferences { p }
+                // A backup is not consent to install packages or join a new release channel.
+                preferences { current -> p.copy(updates = current.updates) }
             }
         } else {
             val data = ready()
-            val json = if (profiles) Json.encode(data.catalog) else Json.encode(data.prefs)
+            val json = if (profiles) Json.encode(data.catalog) else
+                org.json.JSONObject(Json.encode(data.prefs)).apply { remove("updates") }.toString()
             requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(json) }
         }
     }

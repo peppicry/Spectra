@@ -1,5 +1,7 @@
 package app.spectra.domain
 
+import app.spectra.updates.UpdateOptions
+
 enum class Access { AUTO, SYSTEM, ROOT, SHIZUKU, DEMO }
 enum class Theme { SYSTEM, LIGHT, DARK, AMOLED }
 enum class Exit { PREVIOUS, DEFAULT, NEUTRAL }
@@ -26,6 +28,26 @@ fun defaults() = Symbol.entries.mapIndexed { i, icon ->
 }
 
 data class Link(val profile: String, val enabled: Boolean = true)
+data class LabSettings(
+    val levels: List<Int> = List(4) { 100 },
+    val matrix: Boolean = false,
+    val cells: List<String> = List(9) { if (it % 4 == 0) "1" else "0" },
+    val transition: String? = null,
+    val image: Int = 0
+) {
+    init {
+        require(levels.size == 4 && levels.all { it in 0..200 })
+        require(cells.size == 9 && cells.all { coefficient(it) != null })
+        require(transition == null || transition.matches(Regex("[a-zA-Z0-9_-]{1,64}")))
+        require(image in 0..6)
+    }
+
+    companion object {
+        private val numeric = Regex("-?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
+        fun coefficient(text: String): Float? = text.takeIf { it.length <= 6 && it.matches(numeric) }
+            ?.replace(',', '.')?.toFloatOrNull()?.takeIf { it in -2f..2f }
+    }
+}
 data class Preferences(
     val theme: Theme = Theme.AMOLED, val accent: Int = ACID,
     val dynamic: Boolean = false, val colors: List<Int> = emptyList(),
@@ -33,7 +55,10 @@ data class Preferences(
     val access: Access = Access.AUTO, val realtime: Boolean = false,
     val startup: Boolean = false, val boot: Boolean = false,
     val automation: Boolean = false, val lock: Lock = Lock.RESTORE, val exit: Exit = Exit.PREVIOUS,
-    val settleMs: Int = 250, val language: String = ""
+    val settleMs: Int = 250, val language: String = "",
+    val lab: LabSettings = LabSettings(),
+    val updates: UpdateOptions = UpdateOptions(),
+    val recent: List<Int> = emptyList(), val manualHsl: Hsl? = null
 )
 data class Catalog(
     val profiles: List<Profile> = defaults(),

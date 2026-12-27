@@ -2,6 +2,8 @@
 package app.spectra.ui
 
 import android.content.Context
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -14,6 +16,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.*
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import app.spectra.R
 import app.spectra.domain.*
@@ -49,7 +53,12 @@ val Symbol.icon get() = when (this) {
 @Composable fun Action(icon: Int, label: Int, tint: Color = LocalContentColor.current, onClick: () -> Unit) {
     TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(s(label)) } }, state = rememberTooltipState()) {
-        IconButton(onClick) { Glyph(icon, s(label), tint) }
+        IconButton(onClick) {
+            val motion = LocalOptions.current.motion
+            androidx.compose.animation.Crossfade(icon,animationSpec =
+                if (motion) androidx.compose.animation.core.tween(150) else androidx.compose.animation.core.snap(),
+                label = "icon") { current -> Glyph(current, s(label), tint) }
+        }
     }
 }
 @Composable fun fullSheetState() = rememberBottomSheetState(
@@ -64,6 +73,13 @@ val Symbol.icon get() = when (this) {
     Text(s(title), modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
         style = MaterialTheme.typography.titleMedium, color = cs.onBackground)
 }
+@Composable fun Reveal(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val motion = LocalOptions.current.motion
+    AnimatedVisibility(visible,enter = if (motion) expandVertically(tween(220)) + fadeIn(tween(140)) else EnterTransition.None,
+        exit = if (motion) shrinkVertically(tween(180)) + fadeOut(tween(130)) else ExitTransition.None) {
+        Column(Modifier.fillMaxWidth(),content = content)
+    }
+}
 @Composable fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), content = content)
@@ -72,21 +88,22 @@ val Symbol.icon get() = when (this) {
                        change: (Boolean) -> Unit) {
     val pulse = feedback()
     ListItem(content = { Text(s(label)) },
-        supportingContent = note?.let { { Text(it) } },
+        supportingContent = note?.let { { Text(it,style=MaterialTheme.typography.bodySmall) } },
         trailingContent = { Switch(checked, null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.toggleable(checked, enabled, Role.Switch) { pulse(); change(it) })
+        enabled = enabled,modifier = Modifier.toggleable(checked, enabled, Role.Switch) { pulse(); change(it) })
 }
 @Composable fun Pick(label: Int, choices: List<String>, index: Int, pick: (Int) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        ListItem(content = { Text(s(label)) }, supportingContent = { Text(choices[index]) },
-            trailingContent = { Glyph(R.drawable.ic_expand_more) },
+        ListItem(content = { Text(s(label)) }, supportingContent = { Text(choices[index],style=MaterialTheme.typography.bodyMedium) },
+            trailingContent = { Glyph(R.drawable.ic_expand_more,tint=if (menu) cs.primary else cs.onSurfaceVariant) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.then(Modifier.menuClick { menu = true }))
         DropdownMenu(menu, { menu = false }) {
             choices.forEachIndexed { i, name ->
-                DropdownMenuItem(text = { Text(name) }, onClick = { menu = false; pick(i) },
+                DropdownMenuItem(text = { Text(name,color=if (i == index) cs.primary else cs.onSurface) },
+                    modifier=Modifier.semantics { selected = i == index }, onClick = { menu = false; pick(i) },
                     trailingIcon = if (index == i) ({ Glyph(R.drawable.ic_check, tint = cs.primary) }) else null)
             }
         }

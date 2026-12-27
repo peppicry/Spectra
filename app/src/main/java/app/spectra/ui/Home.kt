@@ -2,6 +2,9 @@
 package app.spectra.ui
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.spectra.MainModel
@@ -130,15 +134,31 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
         }
         if (favorites.isNotEmpty()) {
             Text(s(R.string.favorites), Modifier.padding(start = 4.dp),style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 favorites.forEach { p ->
                     val active = state.active == p.id && state.current == p.value
+                    val standard = records.catalog.standard == p.id
+                    val motion = LocalOptions.current.motion
+                    val description = listOfNotNull(if (active) s(R.string.active) else null,
+                        if (standard) s(R.string.default_label) else null).joinToString(" · ")
+                    val surface by animateColorAsState(if (active) cs.primaryContainer else cs.background,
+                        if (motion) tween(180) else snap(),label = "active profile")
                     FilterChip(active, { pulse(); model.apply(p.value, p.id) }, enabled = link.usable,
+                        modifier = Modifier.semantics { if (description.isNotBlank()) stateDescription = description },
+                        colors = FilterChipDefaults.filterChipColors(containerColor=surface,selectedContainerColor=surface,
+                            selectedLabelColor=cs.onPrimaryContainer),
                         label = { Text(p.title()) }, leadingIcon = {
-                            Glyph(if (active) R.drawable.ic_check else p.symbol.icon,
-                                tint = if (active) cs.primary else legible(rgb(p.color), cs.background),
-                                modifier = Modifier.size(18.dp))
-                        })
+                            Box(Modifier.size(18.dp),contentAlignment = Alignment.Center) {
+                                Glyph(p.symbol.icon,tint = legible(rgb(p.color),surface,3f),modifier = Modifier.size(18.dp))
+                                androidx.compose.animation.AnimatedVisibility(active,Modifier.align(Alignment.BottomEnd)
+                                    .offset(x=4.dp,y=3.dp),enter=scaleIn(if (motion) tween(160) else snap()),
+                                    exit=scaleOut(if (motion) tween(120) else snap())) {
+                                    Glyph(R.drawable.ic_check,tint=cs.onPrimary,
+                                        modifier=Modifier.background(cs.primary,CircleShape).size(12.dp))
+                                }
+                            }
+                        },trailingIcon = if (standard) ({ Glyph(R.drawable.ic_pin,s(R.string.sat_default),
+                            tint = legible(cs.onSurfaceVariant,surface),modifier = Modifier.size(15.dp)) }) else null)
                 }
             }
         }
@@ -170,8 +190,17 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
             OutlinedButton({ restoring = true }, Modifier.weight(1f).heightIn(min = 48.dp),
                 enabled = link.usable, colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
                 border = BorderStroke(1.dp,cs.outline), contentPadding = PaddingValues(8.dp)) { Text(s(R.string.restore)) }
+            val retry = state.issue != Problem.NONE || (!link.local && state.identified == null)
+            // Give the live write a chance to finish. A manual edit made before enabling
+            // live mode can still be applied if no write was queued.
+            val live = records.prefs.realtime
+            var liveSettled by remember(live,state.selected) { mutableStateOf(!live) }
+            if (live && state.selected != state.current && !state.applying) {
+                LaunchedEffect(state.selected) { kotlinx.coroutines.delay(275); liveSettled = true }
+            }
+            val pending = state.selected != state.current && liveSettled
             Button({ pulse(); model.apply(state.selected) }, Modifier.weight(1f).heightIn(min = 48.dp),
-                enabled = link.usable && !state.applying, contentPadding = PaddingValues(8.dp)) {
+                enabled = link.usable && !state.applying && (retry || pending), contentPadding = PaddingValues(8.dp)) {
                 if (state.applying) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Text(s(R.string.apply))
             }

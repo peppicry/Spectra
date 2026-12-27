@@ -2,86 +2,220 @@
 package app.spectra.lab
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.dp
 import app.spectra.R
-import app.spectra.domain.Catalog
+import app.spectra.domain.*
 import app.spectra.ui.*
+import kotlinx.coroutines.*
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
-@Composable fun Laboratory(catalog: Catalog, global: Int?, close: () -> Unit) {
-    var values by rememberSaveable { mutableStateOf(listOf(100,100,100,100)) }
-    var cells by rememberSaveable { mutableStateOf(identity.map { it.toInt().toString() }) }
-    var custom by rememberSaveable { mutableStateOf(false) }
-    var selected by rememberSaveable { mutableIntStateOf(0) }
-    val coefficient = cells.map { it.replace(',','.').toFloatOrNull()?.takeIf { n -> n in -2f..2f } }
+private val defaults = LabSettings()
+private val channels = listOf(R.string.contrast,R.string.red,R.string.green,R.string.blue)
+private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448AFF))
+
+@Composable fun Laboratory(catalog: Catalog, global: Int?, initial: LabSettings,
+                          save: (LabSettings) -> Unit, close: () -> Unit) {
+    var values by rememberSaveable { mutableStateOf(initial.levels) }
+    var cells by rememberSaveable { mutableStateOf(initial.cells) }
+    var custom by rememberSaveable { mutableStateOf(initial.matrix) }
+    var image by rememberSaveable { mutableIntStateOf(initial.image) }
+    var selected by rememberSaveable { mutableStateOf(initial.transition) }
+    val profile = catalog.find(selected) ?: catalog.profiles.firstOrNull()
+    val coefficient = remember(cells) { cells.map { LabSettings.coefficient(it) } }
     val valid = coefficient.none { it == null }
-    val matrix = remember(values,cells,custom) {
+    val matrix = remember(values,coefficient,custom) {
         ColorMatrix(transform(values.first()/100f,values.drop(1).map { it/100f },
             if (custom && valid) coefficient.filterNotNull() else identity))
     }
     val scope = rememberCoroutineScope()
     val saturation = remember { Animatable(100f) }
-    ModalBottomSheet(onDismissRequest = close,sheetState = fullSheetState()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding().padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(s(R.string.lab),style = MaterialTheme.typography.headlineSmall)
-            Text(s(R.string.local_only),style = MaterialTheme.typography.bodyMedium)
-            Preview(saturation.value.roundToInt(),global,extra = matrix,compact = true)
-            Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState())) {
-                val titles = listOf(R.string.contrast,R.string.red,R.string.green,R.string.blue)
-                titles.forEachIndexed { index, id ->
-                    if (index == 1) Section(R.string.rgb)
-                    val title = s(id)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title,Modifier.weight(.35f))
-                        Slider(controlledSlider(values[index].toFloat(),200f), { n -> values = values.toMutableList().apply {
-                            set(index,n.roundToInt()) } },Modifier.weight(.5f).semantics { contentDescription = title })
-                        Text(factor(values[index]),Modifier.padding(start = 10.dp))
-                    }
-                }
-                Toggle(R.string.matrix,custom) { custom = it }
-                if (custom) {
-                    Text(s(R.string.rgb_hint),style = MaterialTheme.typography.bodySmall)
-                    repeat(3) { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            repeat(3) { col ->
-                                val index = row * 3 + col
-                                val label = s(R.string.coefficient,row+1,col+1)
-                                OutlinedTextField(cells[index], { v ->
-                                    if (v.length <= 6) cells = cells.toMutableList().apply { set(index,v) }
-                                },Modifier.weight(1f).semantics { contentDescription = label },
-                                    isError = coefficient[index] == null, singleLine = true)
-                            }
-                        }
-                    }
-                }
-                if (catalog.profiles.isNotEmpty() && LocalOptions.current.motion) {
-                    Section(R.string.transition)
-                    val index = selected.coerceIn(catalog.profiles.indices)
-                    Pick(R.string.choose,catalog.profiles.map { it.title() },index) { selected = it }
-                    FilledTonalButton({ scope.launch {
-                        saturation.animateTo(catalog.profiles[index].value.toFloat(),tween(950))
-                    } }) { Text(s(R.string.simulate)) }
-                }
-            }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({
-                    values = List(4) { 100 }
-                    cells = identity.map { it.toInt().toString() }
-                    scope.launch { saturation.snapTo(100f) }
-                }) { Text(s(R.string.restore)) }
-                Button(close) { Text(s(R.string.close)) }
+    val motion = LocalOptions.current.motion
+    val pulse = feedback()
+    var resetKey by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf<Job?>(null) }
+    fun stop() {
+        playing?.cancel()
+        playing = null
+        scope.launch { saturation.snapTo(100f) }
+    }
+    fun play(value: Int) {
+        if (playing != null) { stop(); return }
+        playing = scope.launch(start=CoroutineStart.LAZY) {
+            try {
+                saturation.snapTo(if (value == 100) 0f else 100f)
+                if (motion) saturation.animateTo(value.toFloat(),tween(950))
+                else saturation.snapTo(value.toFloat())
+            } finally {
+                if (playing == coroutineContext[Job]) playing = null
             }
         }
+        playing?.start()
+    }
+    val changed = values != defaults.levels || custom || coefficient != identity || image != 0 ||
+        profile != catalog.profiles.firstOrNull() || playing != null || saturation.value != 100f
+    ModalBottomSheet(onDismissRequest = close,sheetState = fullSheetState()) {
+        val focus = LocalFocusManager.current
+        val density = LocalDensity.current
+        val keyboard = WindowInsets.ime.getBottom(density) > 0
+        val height = LocalWindowInfo.current.containerSize.height / density.density
+        val short = height < 490 || keyboard
+        val pinned = !short && height >= 650 && density.fontScale <= 1.25f
+        val scroll = rememberScrollState()
+        val photo: @Composable () -> Unit = {
+            val label = s(R.string.preview_title)
+            Text(s(R.string.lab_hint),Modifier.padding(top=2.dp,bottom=8.dp),
+                color = cs.onSurfaceVariant,style = MaterialTheme.typography.bodySmall)
+            Preview(saturation.value.roundToInt(),global,
+                Modifier.heightIn(max=if (pinned) (height - 680f).coerceIn(112f,188f).dp else 185.dp)
+                    .semantics { paneTitle = label },
+                extra = matrix,compact = true,
+                imageIndex = image,onImageChanged = { image = it })
+            Spacer(Modifier.height(6.dp))
+        }
+        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).imePadding()) {
+            if (!short) Text(s(R.string.lab),style = MaterialTheme.typography.headlineSmall)
+            if (pinned) photo()
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom=4.dp)) {
+                if (short) Text(s(R.string.lab),style = MaterialTheme.typography.headlineSmall)
+                if (!pinned) photo()
+                channels.forEachIndexed { index, id ->
+                    if (index == 1) LabTitle(R.string.rgb)
+                    val tint = if (index == 0) cs.primary else rgbTracks[index-1]
+                    Channel(s(id),values[index],tint,resetKey) { n ->
+                        values = values.toMutableList().apply { set(index,n) }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().heightIn(min=52.dp).toggleable(custom,role = Role.Switch) {
+                    focus.clearFocus()
+                    pulse()
+                    custom = it
+                },verticalAlignment=Alignment.CenterVertically) {
+                    Text(s(R.string.matrix),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                    Switch(custom,null)
+                }
+                Reveal(custom) {
+                    Text(s(R.string.rgb_hint),style = MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
+                    MatrixFields(cells,coefficient) { cells = it }
+                    OutlinedButton({ focus.clearFocus(); cells = defaults.cells },
+                        Modifier.fillMaxWidth().padding(top=8.dp),enabled=coefficient != identity) {
+                        Glyph(R.drawable.ic_restart_alt,modifier=Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s(R.string.reset_matrix))
+                    }
+                }
+                if (profile != null) {
+                    LabTitle(R.string.transition)
+                    ProfilePicker(profile,catalog.profiles) { stop(); selected = it.id }
+                    FilledTonalButton({ pulse(); play(profile.value) },
+                        Modifier.padding(top=8.dp).fillMaxWidth().heightIn(min=48.dp)) {
+                        Glyph(if (playing == null) R.drawable.ic_play else R.drawable.ic_stop,
+                            modifier=Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(s(if (playing == null) R.string.simulate else R.string.stop_transition),
+                            textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            FooterActions(R.string.restore,R.string.close,{
+                pulse()
+                stop()
+                focus.clearFocus()
+                resetKey++
+                values = defaults.levels
+                cells = defaults.cells
+                custom = false
+                selected = null
+                image = 0
+            },{
+                save(LabSettings(values,custom,if (valid) cells else initial.cells,
+                    profile?.id?.takeUnless { profile == catalog.profiles.firstOrNull() },image))
+                close()
+            },secondaryEnabled=changed,primaryEnabled=!custom || valid,restore=true)
+        }
+    }
+}
+
+@Composable private fun LabTitle(label: Int) {
+    Text(s(label),Modifier.padding(top=8.dp,bottom=4.dp),style = MaterialTheme.typography.titleMedium)
+}
+
+@Composable private fun Channel(title: String, value: Int, tint: Color, reset: Int, change: (Int) -> Unit) {
+    val wide = windowWidthDp() >= 350 && LocalDensity.current.fontScale <= 1.1f
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),verticalAlignment=Alignment.CenterVertically) {
+        Text(title,if (wide) Modifier.width(88.dp) else Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium)
+        if (wide) FactorSlider(title,value,tint,Modifier.weight(1f),reset,change=change)
+        InlineValue(title,value,Scale.FACTOR,cs.onSurface,change)
+    }
+    if (!wide) FactorSlider(title,value,tint,Modifier.fillMaxWidth(),reset,change=change)
+}
+
+@Composable private fun MatrixFields(cells: List<String>, numbers: List<Float?>, change: (List<String>) -> Unit) {
+    val focus = LocalFocusManager.current
+    repeat(3) { row ->
+        Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { col ->
+                val index = row * 3 + col
+                val label = s(R.string.coefficient,row+1,col+1)
+                OutlinedTextField(cells[index], { v ->
+                    if (v.length <= 6) change(cells.toMutableList().apply { set(index,v) })
+                },Modifier.weight(1f).semantics { contentDescription = label },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textAlign=TextAlign.Center,
+                        fontFeatureSettings="tnum"),
+                    keyboardOptions = KeyboardOptions(keyboardType=KeyboardType.Ascii,autoCorrectEnabled=false,
+                        imeAction = if (index == 8) ImeAction.Done else ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) },
+                        onDone = { focus.clearFocus() }),
+                    isError = numbers[index] == null,singleLine = true)
+            }
+        }
+    }
+}
+
+@Composable private fun ProfilePicker(current: Profile, profiles: List<Profile>, onPick: (Profile) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val description = s(R.string.choose)
+    Box {
+        Surface(onClick = { menu = true },color = cs.surfaceContainerHigh,shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = description }) {
+            Row(Modifier.padding(horizontal=14.dp,vertical=9.dp),verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                ProfileIcon(current)
+                Text(current.title(),Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+                Text(factor(current.value),color=cs.onSurfaceVariant,
+                    style=MaterialTheme.typography.labelLarge.copy(fontFeatureSettings="tnum"))
+                Glyph(R.drawable.ic_expand_more,tint=cs.onSurfaceVariant)
+            }
+        }
+        DropdownMenu(menu,{ menu=false }) {
+            profiles.forEach { p ->
+                DropdownMenuItem(text = { Text(p.title() + "  ·  " + factor(p.value),maxLines=2,overflow=TextOverflow.Ellipsis) },
+                    leadingIcon = { ProfileIcon(p) },onClick = { menu=false; onPick(p) },
+                    modifier = Modifier.semantics { selected = current == p },
+                    trailingIcon = if (current == p) ({ Glyph(R.drawable.ic_check,tint=cs.primary) }) else null)
+            }
+        }
+    }
+}
+
+@Composable private fun ProfileIcon(profile: Profile) {
+    Box(Modifier.size(34.dp).background(rgb(profile.color),CircleShape),contentAlignment = Alignment.Center) {
+        Glyph(profile.symbol.icon,tint=ink(rgb(profile.color)),modifier=Modifier.size(20.dp))
     }
 }
