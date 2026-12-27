@@ -1,6 +1,8 @@
 # Spectra
 
-Spectra adjusts screen saturation on Android. You can set it once for the whole display or save profiles for individual apps. For example, you can keep photos at 1.00, switch to 1.35 in a game and go back to your previous setting when you leave.
+**To adjust screen saturation without root, you need to run Shizuku with System permissions (UID 1000).**
+
+Spectra lets you set saturation for the whole display or save profiles for individual apps. For example, you can keep photos at 1.00, switch to 1.35 in a game and go back to your previous setting when you leave.
 
 **[Download the signed APK](https://github.com/peppicry/Spectra/releases/download/v0.1.0/Spectra-0.1.0-release.apk)** · [0.1.0 pre-release](https://github.com/peppicry/Spectra/releases/tag/v0.1.0) · [Test results](docs/testing.md)
 
@@ -16,23 +18,24 @@ Open Spectra in **Demo mode**. Pick a photo, move the slider and hold the photo 
 
 The slider runs from **0.00** (grayscale) to **2.00**, in steps of 0.01. **1.00** is neutral. Tap the number to enter a value directly.
 
-## Adjust the whole screen
+## Set up Shizuku
 
-To change the whole screen, Spectra needs permission to adjust Android’s display compositor. You can use Shizuku or root. Some connections can read the current value but can’t change it.
+1. Start Shizuku with **System permissions (UID 1000)**.
+2. Open Spectra and tap the connection indicator on the Home screen. Tap **Allow Shizuku** and approve the request if prompted.
+3. Check that Spectra shows **System connected** and **Effective UID** reads **1000**. You can leave **Access method** set to **Automatic**.
 
-1. Tap the connection indicator on the Home screen. If you use Shizuku, tap **Allow Shizuku** and approve the request in the manager.
-2. Check **System value**. If it’s unavailable, Spectra can’t reliably save your starting point.
-3. Leave **Real-time adjustment** off for the first test. Increase the value by 0.01 and tap **Apply**.
-4. Open the connection indicator again. Look for **Confirmed by readback** under **Global adjustment**.
-5. Tap **Restore → Original value** to return to your starting point.
+If you see **UID 2000**, Shizuku is using the ADB shell. Spectra may be able to read saturation but fail to change it. If your Shizuku manager offers per-app settings, select **System (UID 1000)** for `app.spectra`, then reopen Spectra.
+
+If you already have root access, you can select **Root** in Spectra instead.
+
+## Check your first adjustment
+
+1. Check **System value**. If it’s unavailable, Spectra can’t reliably save your starting point.
+2. Leave **Real-time adjustment** off. Change the value by 0.01 and tap **Apply**.
+3. Tap the connection indicator again. Look for **Confirmed by readback** under **Global adjustment**.
+4. Tap **Restore → Original value** to return to your starting point.
 
 **Previous value** goes back one adjustment. **Neutral** sets 1.00. The **Original** preset also sets 1.00, which may be different from the setting your phone had when you opened Spectra.
-
-### Shizuku One
-
-On a Galaxy S24 Ultra, Shizuku One’s automatic mode picked ADB (UID 2000). Spectra could read the current value, but applying a change failed.
-
-If you see the same thing, open **Apps** in Shizuku One, find `app.spectra` and open its connection settings. Select **System only (UID 1000)** for Spectra, save and reopen the app. You can leave **Access method** in Spectra set to **Automatic**.
 
 ## Profiles and shortcuts
 

@@ -1,14 +1,14 @@
 # Spectra 0.1.0 test results
 
-## Galaxy S24 Ultra
+## Manual and real-time adjustments
 
-The signed release ran on Android 17 with One UI 9.0. The phone started at 1.20 with Extra dim on. Shizuku One 0.2.97 had both System and ADB running.
+The test started at 1.20 with Extra dim on. Shizuku could read the value over ADB. Changing it required System permissions (UID 1000).
 
 | Action | Saturation reported by SurfaceFlinger |
 | --- | --- |
 | Read the initial value through ADB (UID 2000) | 1.20 |
 | Try to apply 1.21 through ADB | Write failed. The value stayed at 1.20. |
-| Select System (UID 1000) for Spectra in Shizuku One and reopen the app | 1.20 |
+| Switch Shizuku to System (UID 1000) for Spectra and reopen the app | 1.20 |
 | Select 1.21 with real-time adjustment off | 1.20 |
 | Tap Apply | 1.21 |
 | Restore the original value | 1.20 |

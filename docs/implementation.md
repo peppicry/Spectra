@@ -10,7 +10,7 @@ If the output contains several matrices or an incompatible filter, Spectra can�
 
 ## Applying a change
 
-[Access.kt](../app/src/main/java/app/spectra/system/Access.kt) checks the selected connection and its identity. The [Shizuku API](https://github.com/RikkaApps/Shizuku-API) reports connection and permission changes. The root path checks the UID inside the root session.
+When you select **Shizuku · System**, [Spectra checks](../app/src/main/java/app/spectra/system/Access.kt) whether Shizuku is already running with System permissions (UID 1000). Spectra can’t grant those permissions itself. The [Shizuku API](https://github.com/RikkaApps/Shizuku-API) reports connection and permission changes. For root access, Spectra checks the UID inside the root session.
 
 The saturation control uses SurfaceFlinger transaction 1022. It’s an internal Android interface, so a connection alone can’t tell you whether the device will accept the adjustment. The app checks the result by reading the matrix again.
 
