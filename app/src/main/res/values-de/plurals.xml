@@ -1,0 +1,6 @@
+<resources>
+    <plurals name="app_count">
+        <item quantity="one">%d App</item>
+        <item quantity="other">%d Apps</item>
+    </plurals>
+</resources>

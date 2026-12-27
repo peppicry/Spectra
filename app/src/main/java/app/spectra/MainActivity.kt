@@ -1,0 +1,106 @@
+package app.spectra
+
+import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.appcompat.app.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalResources
+import androidx.core.os.LocaleListCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.spectra.ui.*
+import kotlinx.coroutines.flow.collectLatest
+
+class MainActivity : AppCompatActivity() {
+    private val model by viewModels<MainModel>()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val records by model.data.collectAsStateWithLifecycle()
+            val draft by model.draft.collectAsStateWithLifecycle()
+            val error by model.app.repo.error.collectAsStateWithLifecycle()
+            SpectraTheme(draft ?: records.prefs) {
+                val light = cs.background.luminance() > .5f
+                SideEffect {
+                    WindowCompat.getInsetsController(window,window.decorView).apply {
+                        isAppearanceLightStatusBars = light
+                        isAppearanceLightNavigationBars = light
+                    }
+                }
+                if (records.ready) {
+                    LaunchedEffect(records.prefs.language) {
+                        val locales = LocaleListCompat.forLanguageTags(records.prefs.language)
+                        if (AppCompatDelegate.getApplicationLocales() != locales)
+                            AppCompatDelegate.setApplicationLocales(locales)
+                    }
+                    val snackbar = remember { SnackbarHostState() }
+                    var page by rememberSaveable { mutableStateOf(
+                        if (intent.action == "app.spectra.PROFILES") Page.PROFILES else Page.HOME) }
+                    var shortcut by rememberSaveable { mutableStateOf(intent.getStringExtra("favorite")) }
+                    records.catalog.find(shortcut)?.takeIf { it.favorite }?.let { p ->
+                        Confirm(p.title(),s(R.string.saturation) + " · " + factor(p.value),R.string.apply,
+                            { shortcut = null }) { model.apply(p.value,p.id) }
+                    }
+                    var sheet by rememberSaveable { mutableStateOf("") }
+                    var menu by remember { mutableStateOf(false) }
+                    var assign by rememberSaveable { mutableStateOf<String?>(null) }
+                    val ctx = LocalResources.current
+                    LaunchedEffect(Unit) {
+                        model.notices.collectLatest { snackbar.showSnackbar(ctx.getString(it)) }
+                    }
+                    Navigation(page, { page = it }, snackbar, actions = {
+                        if (page == Page.HOME) {
+                            if (inlineStatus()) {
+                                val display by model.display.collectAsStateWithLifecycle()
+                                ConnectionBadge(display.connection) { sheet = "access" }
+                            } else Action(R.drawable.ic_link, R.string.access_detail) { sheet = "access" }
+                            Box {
+                                Action(R.drawable.ic_more_vert, R.string.more) { menu = true }
+                                DropdownMenu(menu, { menu = false }) {
+                                    DropdownMenuItem({ Text(s(R.string.appearance)) }, { menu = false; sheet = "appearance" })
+                                    DropdownMenuItem({ Text(s(R.string.reconnect)) }, { menu = false; model.refresh(true) })
+                                    DropdownMenuItem({ Text(s(R.string.settings)) }, { menu = false; page = Page.SETTINGS })
+                                }
+                            }
+                        }
+                    }) { current, expanded ->
+                        when (current) {
+                            Page.HOME -> Home(model,records,expanded) { sheet = "access" }
+                            Page.PROFILES -> Profiles(model,records.catalog,snackbar) { assign = it; page = Page.APPS }
+                            Page.APPS -> Apps(model,records,assign) { assign = null }
+                            Page.SETTINGS -> SettingsScreen(model,records,{ sheet = "access" },
+                                { sheet = "appearance" },{ sheet = "lab" })
+                        }
+                    }
+                    when (sheet) {
+                        "access" -> AccessSheet(model) { sheet = "" }
+                        "lab" -> {
+                            val display by model.display.collectAsStateWithLifecycle()
+                            app.spectra.lab.Laboratory(records.catalog,display.current.takeUnless {
+                                display.connection.local }) { sheet = "" }
+                        }
+                        "appearance" -> Appearance(model,records.prefs) { sheet = "" }
+                    }
+                } else Surface(Modifier.fillMaxSize(), color = cs.background) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (error) Text(s(R.string.error_data)) else CircularProgressIndicator()
+                    }
+                }
+            }
+        }
+    }
+    override fun onResume() {
+        super.onResume()
+        model.app.launchIO { model.app.start(true) }
+    }
+}

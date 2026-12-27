@@ -1,0 +1,93 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package app.spectra.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import app.spectra.R
+
+enum class Page(val label: Int, val icon: Int) {
+    HOME(R.string.home, R.drawable.ic_tune), PROFILES(R.string.profiles, R.drawable.ic_layers),
+    APPS(R.string.apps, R.drawable.ic_apps), SETTINGS(R.string.settings, R.drawable.ic_settings)
+}
+
+@Composable
+fun Navigation(current: Page, navigate: (Page) -> Unit, snackbar: SnackbarHostState,
+               actions: @Composable RowScope.() -> Unit, screen: @Composable (Page, Boolean) -> Unit) {
+    val windows = currentWindowAdaptiveInfoV2()
+    val wide = windows.windowSizeClass.isWidthAtLeastBreakpoint(600)
+    val expanded = windows.windowSizeClass.isWidthAtLeastBreakpoint(840) ||
+        wide && !windows.windowSizeClass.isHeightAtLeastBreakpoint(480)
+    val short = !windows.windowSizeClass.isHeightAtLeastBreakpoint(480)
+    val showLabels = windowWidthDp() >= 360 && LocalDensity.current.fontScale <= 1.05f
+    val holder = rememberSaveableStateHolder()
+    val pulse = feedback()
+    BackHandler(current != Page.HOME) { navigate(Page.HOME) }
+    Row(Modifier.fillMaxSize()) {
+        if (wide) NavigationRail(containerColor = cs.background) {
+            Spacer(Modifier.weight(1f))
+            Page.entries.forEach { p ->
+                NavigationRailItem(p == current, { pulse(); navigate(p) },
+                    { Glyph(p.icon, if (short) s(p.label) else null) },
+                    modifier = Modifier.testTag("nav_${p.name}"),
+                    label = if (short) null else ({ Text(s(p.label)) }),
+                    colors = NavigationRailItemDefaults.colors(selectedIconColor = cs.onPrimary,
+                        indicatorColor = cs.primary, selectedTextColor = cs.primary))
+            }
+            Spacer(Modifier.weight(1f))
+        }
+        val scroll = key(current) { TopAppBarDefaults.exitUntilCollapsedScrollBehavior() }
+        Scaffold(modifier = Modifier.weight(1f).nestedScroll(scroll.nestedScrollConnection),
+            containerColor = cs.background, snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                val title = if (current == Page.HOME) R.string.app_name else current.label
+                val colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background,
+                    scrolledContainerColor = cs.surface)
+                if (current == Page.HOME || short) {
+                    TopAppBar(title = { Text(s(title), style = MaterialTheme.typography.headlineSmall) },
+                        colors = colors, actions = actions)
+                } else {
+                    LargeTopAppBar(title = { Text(s(title), style = MaterialTheme.typography.headlineMedium) },
+                        expandedHeight = 114.dp, colors = colors, scrollBehavior = scroll, actions = actions)
+                }
+            },
+            bottomBar = {
+                if (!wide) NavigationBar(containerColor = cs.surface, tonalElevation = 0.dp) {
+                    Page.entries.forEach { p ->
+                        NavigationBarItem(selected = p == current, onClick = { pulse(); navigate(p) },
+                            modifier = Modifier.testTag("nav_${p.name}"),
+                            icon = { Glyph(p.icon, if (!showLabels && p != current) s(p.label) else null) },
+                            label = { Text(s(p.label), style = MaterialTheme.typography.labelSmall,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
+                            alwaysShowLabel = showLabels,
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = cs.onPrimary,
+                                indicatorColor = cs.primary, selectedTextColor = cs.primary))
+                    }
+                }
+            }) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                contentAlignment = Alignment.TopCenter) {
+                val duration = if (LocalOptions.current.motion) 180 else 0
+                AnimatedContent(current, modifier = Modifier.widthIn(max = if (expanded) 1100.dp else 740.dp)
+                    .fillMaxSize(), transitionSpec = {
+                    (fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) {
+                        if (targetState > initialState) it / 14 else -it / 14
+                    }) togetherWith fadeOut(tween(duration / 2))
+                }, label = "navigation") { p ->
+                    holder.SaveableStateProvider(p.name) { screen(p, expanded) }
+                }
+            }
+        }
+    }
+}

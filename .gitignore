@@ -1,0 +1,35 @@
+.gradle/
+**/build/
+.kotlin/
+.idea/
+local.properties
+*.iml
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.pk8
+key.properties
+keystore.properties
+signing.properties
+.env
+.env.*
+*.apk
+*.aab
+*.idsig
+.test-device/
+.work/
+
+# Local builds, test logs and device captures
+/outputs/
+/evidence/
+/app/release/
+
+# Local notes
+/.impeccable/
+/PRODUCT.md
+/DESIGN.md
+/INVESTIGACAO.md
+/VALIDACAO.md

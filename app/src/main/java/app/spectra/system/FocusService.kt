@@ -1,0 +1,133 @@
+package app.spectra.system
+
+import android.accessibilityservice.*
+import android.app.KeyguardManager
+import android.content.*
+import android.os.PowerManager
+import android.view.accessibility.AccessibilityEvent
+import androidx.core.content.ContextCompat
+import app.spectra.Spectra
+import app.spectra.domain.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Uses package metadata from window events only. No nodes, screenshots, usage log or polling. */
+class FocusService : AccessibilityService() {
+    private val app get() = application as Spectra
+    private var observing: Job? = null
+    private var settling: Job? = null
+    private var registered = false
+    private var last: String? = null
+    private val serial = Mutex()
+    @Volatile private var revision = 0L
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            schedule(immediate = intent.action == Intent.ACTION_SCREEN_OFF)
+        }
+    }
+    private fun locked() = !getSystemService(PowerManager::class.java).isInteractive ||
+        getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        connected.value = true
+        observing?.cancel()
+        observing = app.launchIO {
+            app.repo.ready()
+            if (app.repo.state.value.prefs.automation) app.start(false)
+            combine(app.repo.state, app.controller.state.map {
+                it.connection.online && !it.connection.busy && it.identified != null &&
+                    it.connection.write != Write.REFUSED
+            }.distinctUntilChanged()) { data, ready -> Triple(data.prefs, data.catalog, ready) }
+                .distinctUntilChanged().collect { (prefs, _, ready) ->
+                    withContext(Dispatchers.Main.immediate) {
+                        listen(prefs.automation && ready)
+                        if (ready) schedule(immediate = !prefs.automation)
+                    }
+                }
+        }
+    }
+
+    private fun listen(on: Boolean) {
+        if (on != registered) {
+            if (on) {
+                val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+                    addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON)
+                }
+                ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            } else {
+                unregisterReceiver(screen)
+                last = null
+            }
+            registered = on
+        }
+        val events = if (on) AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED else 0
+        serviceInfo?.let { if (it.eventTypes != events) { it.eventTypes = events; serviceInfo = it } }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!registered || event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        val window = event.className?.toString().orEmpty()
+        if (pkg == "android" || pkg == "com.android.systemui" ||
+            window.contains("InputMethod") || window.contains("SoftInputWindow") ||
+            window.startsWith("android.widget.") || window.contains("Dialog")) return
+        if (pkg == last || locked()) return
+        last = pkg
+        schedule()
+    }
+
+    private fun schedule(immediate: Boolean = false) {
+        settling?.cancel()
+        val target = last
+        val mine = ++revision
+        val off = locked()
+        settling = app.launchIO {
+            if (!immediate) delay(app.repo.ready().prefs.settleMs.toLong())
+            currentCoroutineContext().ensureActive()
+            // Once sent, always complete readback and journal before dispatching the next focus.
+            withContext(NonCancellable) {
+                serial.withLock {
+                    if (mine != revision) return@withLock
+                    val data = app.repo.ready()
+                    val original = app.repo.session()
+                    val plan = Automation.target(target, off, data.prefs, data.catalog, original) ?: return@withLock
+                    val display = app.controller.state.value
+                    val actual = display.identified ?: return@withLock
+                    if (!display.connection.online || !display.connection.usable) return@withLock
+                    if (original != null && original.owned != actual) {
+                        app.repo.session(null)
+                        return@withLock
+                    }
+                    val previous = original?.baseline ?: actual
+                    val pending = Session(previous, plan.value)
+                    if (actual != plan.value) {
+                        app.repo.session(pending)
+                        if (!app.controller.apply(plan.value, plan.profile, expected = actual)) {
+                            if (app.controller.state.value.identified == actual) app.repo.session(original)
+                            return@withLock
+                        }
+                    }
+                    app.repo.session(if (plan.done) null else pending)
+                }
+            }
+        }
+    }
+    override fun onInterrupt() { settling?.cancel() }
+    override fun onUnbind(intent: Intent?): Boolean {
+        connected.value = false
+        observing?.cancel()
+        settling?.cancel()
+        listen(false)
+        app.launchIO {
+            serial.withLock {
+                val session = app.repo.session() ?: return@withLock
+                if (app.controller.apply(session.baseline, expected = session.owned)) app.repo.session(null)
+            }
+        }
+        return super.onUnbind(intent)
+    }
+    companion object { val connected = MutableStateFlow(false) }
+}

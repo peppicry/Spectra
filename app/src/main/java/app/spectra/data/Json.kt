@@ -1,0 +1,83 @@
+package app.spectra.data
+
+import app.spectra.domain.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Explicit schema. Never deserialize executable types, file paths or privileged commands. */
+object Json {
+    private fun JSONObject.integer(key: String, range: IntRange): Int {
+        val n = get(key) as Number
+        return n.toInt().also { require(it in range && n.toDouble() == it.toDouble()) }
+    }
+    private fun JSONObject.bool(key: String) = get(key) as Boolean
+    private fun JSONObject.text(key: String) = get(key) as String
+    private fun JSONObject.ref(key: String) = if (isNull(key)) null else text(key)
+    private fun JSONObject.requireKind(kind: String) = require(text("type") == "spectra.$kind")
+    private val id = Regex("[a-zA-Z0-9_-]{1,64}")
+    private val pkg = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*")
+
+    fun encode(p: Preferences) = JSONObject().apply {
+        put("type", "spectra.settings")
+        put("theme", p.theme.name); put("accent", p.accent); put("dynamic", p.dynamic)
+        put("colors", JSONArray(p.colors)); put("haptics", p.haptics); put("motion", p.motion)
+        put("access", p.access.name); put("realtime", p.realtime)
+        put("startup", p.startup); put("boot", p.boot); put("automation", p.automation)
+        put("lock", p.lock.name); put("exit", p.exit.name); put("settleMs", p.settleMs)
+        put("language", p.language)
+    }.toString()
+
+    fun preferences(raw: String) = with(JSONObject(raw)) {
+        requireKind("settings")
+        val saved = getJSONArray("colors")
+        require(saved.length() <= 32)
+        Preferences(Theme.valueOf(text("theme")), integer("accent", 0..0xFFFFFF), bool("dynamic"),
+            List(saved.length()) { (saved.get(it) as Int).also { x -> require(x in 0..0xFFFFFF) } }.distinct(),
+            bool("haptics"), bool("motion"), Access.valueOf(text("access")), bool("realtime"),
+            bool("startup"), bool("boot"), bool("automation"), Lock.valueOf(text("lock")),
+            Exit.valueOf(text("exit")), integer("settleMs", 80..1500),
+            text("language").also { require(it in listOf("", "pt-BR", "de", "en")) })
+    }
+
+    fun encode(c: Catalog) = JSONObject().apply {
+        put("type", "spectra.profiles"); put("default", c.standard); put("last", c.last)
+        put("profiles", JSONArray().apply {
+            c.profiles.forEach { p ->
+                put(JSONObject().put("id", p.id).put("name", p.name).put("value", p.value)
+                    .put("color", p.color).put("symbol", p.symbol.name).put("favorite", p.favorite))
+            }
+        })
+        put("links", JSONObject().apply {
+            c.links.forEach { (key, l) ->
+                put(key, JSONObject().put("profile", l.profile).put("enabled", l.enabled))
+            }
+        })
+    }.toString()
+
+    fun catalog(raw: String) = with(JSONObject(raw)) {
+        requireKind("profiles")
+        val arr = getJSONArray("profiles")
+        require(arr.length() <= 2048)
+        val profiles = List(arr.length()) { i ->
+            with(arr.getJSONObject(i)) {
+                val key = text("id")
+                val name = text("name")
+                require(id.matches(key) && name.length <= 60 && name.none(Char::isISOControl))
+                require(name.isNotBlank() || key.matches(Regex("preset[0-5]")))
+                Profile(key, name, integer("value", 0..200), Symbol.valueOf(text("symbol")),
+                    integer("color", 0..0xffffff), bool("favorite"))
+            }
+        }
+        val ids = profiles.map { it.id }.toSet()
+        require(ids.size == profiles.size)
+        val obj = getJSONObject("links")
+        require(obj.length() <= 5000)
+        val links = obj.keys().asSequence().associateWith { key ->
+            require(key.length <= 255 && pkg.matches(key))
+            val l = obj.getJSONObject(key)
+            Link(l.text("profile").also { require(it in ids) }, l.bool("enabled"))
+        }
+        Catalog(profiles, links, ref("default")?.also { require(it in ids) },
+            ref("last")?.also { require(it in ids) })
+    }
+}

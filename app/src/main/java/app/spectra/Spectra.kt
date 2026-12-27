@@ -1,0 +1,96 @@
+package app.spectra
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import app.spectra.data.*
+import app.spectra.domain.*
+import app.spectra.system.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import rikka.shizuku.Shizuku
+
+class Spectra : Application() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val repo by lazy { Repository(this, scope) }
+    val controller by lazy {
+        DisplayController(scope, { value ->
+            if (repo.ready().original == null) repo.capture(value)
+        }, { id ->
+            repo.catalog { if (it.find(id) != null && id != it.last) it.copy(last = id) else it }
+        })
+    }
+    @Volatile private var started = false
+    private val firstLaunch = java.util.concurrent.atomic.AtomicBoolean(true)
+    val notices = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+    fun launchIO(action: suspend () -> Unit) = scope.launch {
+        try { action() } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { notices.tryEmit(R.string.error_data) }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        integrations()
+        Shizuku.addBinderDeadListener {
+            if (controller.state.value.connection.method in listOf(Access.SYSTEM, Access.SHIZUKU)) controller.disconnect()
+        }
+        Shizuku.addBinderReceivedListener { refreshShizuku() }
+        Shizuku.addRequestPermissionResultListener { _, _ -> refreshShizuku() }
+    }
+
+    private fun refreshShizuku() {
+        if (!started) return
+        launchIO {
+            val mode = repo.ready().prefs.access
+            if (mode in listOf(Access.AUTO, Access.SHIZUKU, Access.SYSTEM)) controller.connect(mode)
+        }
+    }
+
+    suspend fun start(fromActivity: Boolean) {
+        val records = repo.ready()
+        val initial = !started
+        started = true
+        if (initial || !controller.state.value.applying) controller.connect(records.prefs.access)
+        if (fromActivity && firstLaunch.getAndSet(false) && records.prefs.startup) {
+            records.catalog.find(records.catalog.last)?.let { controller.apply(it.value, it.id) }
+        }
+    }
+}
+
+class MainModel(application: Application) : AndroidViewModel(application) {
+    val app = application as Spectra
+    val data = app.repo.state
+    val display = app.controller.state
+    val notices = app.notices
+    val draft = MutableStateFlow<Preferences?>(null)
+    fun refresh(tryRoot: Boolean = false) = app.launchIO {
+        app.controller.connect(app.repo.ready().prefs.access, tryRoot)
+    }
+    fun request() {
+        runCatching { Shizuku.requestPermission(11) }.onFailure { refresh() }
+    }
+    fun save(edit: (Preferences) -> Preferences) = app.launchIO {
+        val before = app.repo.ready().prefs
+        app.repo.preferences(edit)
+        val p = edit(before)
+        if (before.realtime && !p.realtime) app.controller.stopRealtime()
+        if (p.access != before.access) app.controller.connect(p.access, p.access == Access.AUTO)
+    }
+    fun profiles(edit: (Catalog) -> Catalog) = app.launchIO { app.repo.catalog(edit) }
+    fun select(value: Int, end: Boolean = false) {
+        app.controller.select(value, data.value.prefs.realtime)
+        if (end) finish()
+    }
+    fun finish() = app.controller.finishGesture()
+    fun apply(value: Int, profile: String? = null, restore: Boolean = false) = app.launchIO {
+        if (app.controller.apply(value, profile)) {
+            if (restore && !display.value.connection.local) app.repo.capture(null)
+            notices.tryEmit(if (display.value.connection.local) R.string.demo_applied else R.string.applied)
+        } else if (!display.value.connection.usable) notices.tryEmit(R.string.unavailable)
+    }
+    fun transfer(uri: Uri, importing: Boolean, profiles: Boolean) = app.launchIO {
+        app.repo.transfer(uri, importing, profiles)
+        if (importing && !profiles) refresh()
+        notices.tryEmit(R.string.ok)
+    }
+}
