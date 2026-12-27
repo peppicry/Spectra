@@ -68,8 +68,8 @@ private suspend fun Spectra.invokeControl(action: String?, id: String? = null, b
             else -> null
         }
         val target = when (action) {
-            UP -> live?.let { minOf(it + 1,200) }
-            DOWN -> live?.let { maxOf(it - 1,0) }
+            UP -> live?.let { d.colors.step(it,1) }
+            DOWN -> live?.let { d.colors.step(it,-1) }
             else -> p?.value
         }
         val success = target != null && (!boot || d.connection.online) && controller.apply(target,p?.id)
@@ -77,7 +77,7 @@ private suspend fun Spectra.invokeControl(action: String?, id: String? = null, b
             val text = when {
                 target == null || !success -> getString(R.string.unavailable)
                 d.connection.local -> getString(R.string.demo_applied)
-                else -> getString(R.string.applied_toast,decimal(target,resources.configuration.locales[0]))
+                else -> getString(R.string.applied_toast,decimal(controller.state.value.current ?: target,resources.configuration.locales[0]))
             }
             Toast.makeText(this@invokeControl,text,Toast.LENGTH_SHORT).show()
         }

@@ -1,5 +1,17 @@
 # Spectra test results
 
+## 0.3.0
+
+All 37 [unit tests](../app/src/test/java/app/spectra) and 11 [Android tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed. The new tests cover the saturation steps available to the shell, RGB channel isolation, the reset timer, reconnecting during a test and reading the current user’s app settings. Android lint reported 23 warnings and no errors. The APK passed alignment and signature checks with the same certificate as 0.1.0 and 0.2.0.
+
+On a physical display with Extra dim enabled, the starting saturation was 1.20. With Shizuku running as System, raising each RGB gain to 1.04 in turn changed only its own row in the display matrix. Waiting for the timer or tapping **Cancel** restored all 16 entries. After keeping contrast at 1.04, reopening **Screen colors** showed all three gains at 1.00. Resetting the controls and keeping the change restored the starting matrix.
+
+The [shell test](implementation.md#what-the-adb-shell-can-change) used the release build’s color calculations and a host-side ADB connection with UID 2000. At 95%, Spectra read 1.14. Returning to 100% restored 1.20. Android recorded a 60% request for a test app without changing the display matrix. Clearing that request removed the entry. The shell returned a valid help page with exit code 255. Spectra now reads the command list in that case and still checks the exit code of each write.
+
+The signed app connected through Shizuku with System permissions. That connection exposed the global matrix controls and did not offer the native per-app filter. We tested the shell separately over ADB and left the Shizuku configuration in place.
+
+These are Android readbacks. We haven’t measured panel output, checked HDR playback or tested root access on a physical device.
+
 ## 0.2.0
 
 All 27 [unit tests](../app/src/test/java/app/spectra) passed on a clean build. They cover color conversion, gradient endpoints, neutral colors, settings migration, the local preview, display controls, automation and update selection. The RGB round trip samples over 66,000 colors.

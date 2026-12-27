@@ -1,4 +1,4 @@
-# How Spectra adjusts saturation
+# How Spectra adjusts display colors
 
 ## Reading the display
 
@@ -12,7 +12,21 @@ If the output contains several matrices or an incompatible filter, Spectra can�
 
 When you select **Shizuku · System**, [Spectra checks](../app/src/main/java/app/spectra/system/Access.kt) whether Shizuku is already running with System permissions (UID 1000). Spectra can’t grant those permissions itself. The [Shizuku API](https://github.com/RikkaApps/Shizuku-API) reports connection and permission changes. For root access, Spectra checks the UID inside the root session.
 
-The saturation control uses SurfaceFlinger transaction 1022. It’s an internal Android interface, so a connection alone can’t tell you whether the device will accept the adjustment. The app checks the result by reading the matrix again.
+With System or root access the saturation control uses SurfaceFlinger transaction 1022. It’s an internal Android interface, so a connection alone can’t tell you whether the device will accept the adjustment. The app checks the result by reading the matrix again.
+
+### What the ADB shell can change
+
+Android’s [color shell interface](https://android.googlesource.com/platform/frameworks/base/%2B/d89039534ac6/services/core/java/com/android/server/display/color/ColorDisplayShellCommand.java#106) takes an integer from 0 to 100. At 100 the [global controller](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/main/services/core/java/com/android/server/display/color/GlobalSaturationTintController.java#55) removes its tint. Increasing a starting value of 1.20 to 2.00 would require a separate control. Even with a base of 2.00, the shell offers 101 positions, about 0.02 apart. The tint and compositor use slightly different luminance coefficients. Spectra calculates the composite matrix for each request and checks the actual result.
+
+The [per-app controller](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/main/services/core/java/com/android/server/display/color/AppSaturationController.java#165) tracks requests by caller and target. Spectra attributes its own requests to `app.spectra` and checks that entry for the current Android user. The lowest requested level wins. Clearing one request leaves other callers’ settings in place.
+
+Some phones offer more vivid colors through a preset. Android’s [Boosted mode](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/master/services/core/java/com/android/server/display/color/DisplayTransformManager.java#272) has a fixed factor of 1.10 in AOSP. [Wide gamut](https://developer.android.com/training/wide-color-gamut/index.html) changes the color space available to an activity. The [preferred display mode](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/android14-gsi/services/core/java/com/android/server/display/DisplayManagerShellCommand.java) selects resolution and refresh rate. None of these supplies a continuous saturation slider for the display.
+
+### Contrast and RGB
+
+The [color pipeline](../app/src/main/java/app/spectra/system/ColorPipeline.kt) checks a single readable display, current color filters, and the actual Extra dim coefficients before applying an affine matrix. The [calculation](../app/src/main/java/app/spectra/domain/DisplayColor.kt) uses the same mid-gray pivot as the Lab. The offset is normalized for the compositor. With a uniform dimming matrix D, a user transform L and a separate saturation matrix S, Spectra sends D × L and checks D × L × S. Sending the entire readback would apply saturation twice.
+
+The [Android framework](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/master/services/core/java/com/android/server/display/color/DisplayTransformManager.java#154) also writes this matrix when color filters change. Spectra checks the last owned state before restoring it. The on-device journal is separate from profile exports. The confirmation timer runs inside Spectra. A forced stop or loss of Shizuku can delay recovery until the next authorized connection.
 
 The [display controller](../app/src/main/java/app/spectra/system/DisplayController.kt) tracks the slider position, the requested value, the last confirmed value and the current reading separately. Values are stored in hundredths. During a drag, the controller keeps the most recent pending value and waits 100 ms between writes. It discards requests that belong to an old connection.
 

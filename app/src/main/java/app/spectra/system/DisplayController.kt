@@ -12,16 +12,21 @@ data class DisplayState(
     val connection: Connection = Connection(busy = true),
     val selected: Int = 100, val requested: Int? = null, val confirmed: Int? = null,
     val previous: Int? = null, val active: String? = null, val applying: Boolean = false,
-    val issue: Problem = Problem.NONE, val uncertain: Int? = null
+    val issue: Problem = Problem.NONE, val uncertain: Int? = null,
+    val trialSeconds: Int = 0
 ) {
     val identified get() = connection.read.value
     val current get() = if (connection.local) confirmed ?: 100 else identified ?: uncertain ?: confirmed
+    val colors get() = connection.colors
 }
 
 class DisplayController(
     private val scope: CoroutineScope,
     private val capture: suspend (Int) -> Unit,
     private val onApplied: suspend (String) -> Unit,
+    private val journal: ColorStore? = null,
+    private val user: Int = 0,
+    private val profileColors: (String) -> Tuning? = { null },
     private val factory: (Access) -> Transport = {
         when (it) {
             Access.ROOT -> RootAccess()
@@ -37,6 +42,14 @@ class DisplayController(
     private val generation = AtomicLong()
     private val sequence = AtomicLong()
     private var transport: Transport = Demo
+    private var countdown: Job? = null
+    private var trialOrigin: Tuning? = null
+    private val pipeline get() = transport as? ColorPipeline
+    private fun port(mode: Access): Transport {
+        val raw = factory(mode)
+        return if (raw is ColorPort && journal != null) ColorPipeline(raw,raw,journal,user) else raw
+    }
+    private fun Connection.observed(r: Reading) = copy(read = r,colors = pipeline?.status ?: colors)
     @Volatile private var realtimeBase: Int? = null
     private data class Request(val value: Int, val token: Long, val epoch: Long, val baseline: Int?)
     private val latest = Channel<Request>(Channel.CONFLATED)
@@ -55,11 +68,12 @@ class DisplayController(
     }
 
     fun disconnect() {
+        countdown?.cancel()
         generation.incrementAndGet()
         sequence.incrementAndGet()
         changes.update { it.copy(connection = it.connection.copy(online = false, busy = false,
             read = Reading(), write = Write.UNKNOWN, problem = Problem.LOST), applying = false,
-            active = null, issue = Problem.LOST) }
+            active = null, issue = Problem.LOST, trialSeconds = 0) }
     }
 
     suspend fun connect(mode: Access, tryRoot: Boolean = false) {
@@ -69,10 +83,10 @@ class DisplayController(
         changes.update { it.copy(connection = it.connection.copy(busy = true), applying = false) }
         lock.withLock {
             if (epoch != generation.get()) return
-            var candidate = factory(mode)
+            var candidate = port(mode)
             var found = safely { candidate.probe() } ?: Connection(mode, problem = Problem.LOST)
             if (mode == Access.AUTO && (tryRoot || reuseRoot) && (!found.online || found.uid == 2000)) {
-                val root = factory(Access.ROOT)
+                val root = port(Access.ROOT)
                 val result = safely { root.probe() }
                 if (result?.online == true) { candidate = root; found = result }
             }
@@ -83,12 +97,27 @@ class DisplayController(
             if (epoch != generation.get()) return
             transport = candidate
             realtimeBase = null
+            countdown?.cancel()
+            trialOrigin = null
+            val interrupted = journal?.trialBase
+            if (interrupted != null && found.colors.matrix) {
+                val backend = candidate as ColorPipeline
+                val recovered = safely {
+                    if (journal.owned != null) backend.setTuning(interrupted)
+                    val read = backend.read()
+                    check(read.value != null && (journal.owned == null || backend.status.tuning == interrupted))
+                    journal.finishTrial()
+                    found.observed(read)
+                }
+                found = recovered ?: found.copy(problem = Problem.MISMATCH,read = Reading(problem=Problem.FILTER))
+            }
             changes.update { old ->
                 val same = old.connection.method == found.method && old.connection.uid == found.uid
-                val keep = same && (found.read.value == null || found.read.value == old.confirmed)
+                val keep = same && found.colors.tuning == old.colors.tuning &&
+                    (found.read.value == null || found.read.value == old.confirmed)
                 val status = if (keep && found.online) found.copy(write = old.connection.write) else found
-                DisplayState(status, selected = if (same && (!old.connection.busy || old.selected != 100))
-                    old.selected else found.read.value ?: old.selected,
+                DisplayState(status, selected = status.colors.snap(if (same && (!old.connection.busy || old.selected != 100)
+                    && old.selected != old.current) old.selected else found.read.value ?: old.selected),
                     confirmed = old.confirmed.takeIf { same }, previous = old.previous.takeIf { same },
                     active = old.active.takeIf { keep }, requested = old.requested.takeIf { same },
                     uncertain = old.uncertain.takeIf { same && found.read.value == null })
@@ -96,8 +125,9 @@ class DisplayController(
         }
     }
 
-    fun select(value: Int, live: Boolean) {
-        require(value in 0..200)
+    fun select(request: Int, live: Boolean) {
+        require(request in 0..200)
+        val value = state.value.colors.snap(request)
         changes.update { it.copy(selected = value) }
         if (!live || !state.value.connection.usable) return
         if (realtimeBase == null) realtimeBase = state.value.current
@@ -106,44 +136,67 @@ class DisplayController(
     fun finishGesture() { realtimeBase = null }
     fun stopRealtime() { sequence.incrementAndGet(); finishGesture() }
 
-    suspend fun apply(value: Int, profile: String? = null, expected: Int? = null): Boolean {
+    suspend fun apply(value: Int, profile: String? = null, expected: Int? = null,
+                      tuning: Tuning? = null, expectedColors: Tuning? = null): Boolean {
         require(value in 0..200)
         val token = sequence.incrementAndGet()
         val epoch = generation.get()
         finishGesture()
         return lock.withLock {
             if (epoch != generation.get() || token != sequence.get()) return@withLock false
-            changes.update { it.copy(selected = value) }
-            perform(value, profile, epoch, null, expected)
+            val colors = state.value.colors
+            if (value > (colors.shellMax ?: 200)) {
+                changes.update { it.copy(issue = Problem.SHELL_RANGE) }
+                return@withLock false
+            }
+            val target = colors.snap(value)
+            changes.update { it.copy(selected = target) }
+            perform(target,profile,epoch,null,expected,tuning ?: profile?.let(profileColors),expectedColors)
         }
     }
 
     private suspend fun perform(value: Int, profile: String?, epoch: Long, baseline: Int?,
-                                expected: Int? = null): Boolean {
+                                expected: Int? = null, tuning: Tuning? = null,
+                                expectedColors: Tuning? = null): Boolean {
         val old = state.value
         val link = old.connection
-        if (!link.usable || generation.get() != epoch) return false
+        if (!link.usable || generation.get() != epoch || trialOrigin != null) return false
         changes.update { it.copy(applying = true, requested = value, issue = Problem.NONE) }
         try {
             val before = if (link.local) Reading(old.current, Problem.NONE) else transport.read()
-            if (before.problem == Problem.FILTER || expected != null && expected != before.value) {
-                changes.update { it.copy(connection = link.copy(read = before), active = null,
+            val updated = link.observed(before)
+            if (before.problem == Problem.FILTER || expected != null && expected != before.value ||
+                expectedColors != null && expectedColors != updated.colors.tuning || updated.colors.tuning != link.colors.tuning ||
+                updated.colors.shellMax != link.colors.shellMax) {
+                changes.update { it.copy(connection = updated, active = null,
                     issue = if (before.problem == Problem.FILTER) Problem.FILTER else Problem.EXTERNAL) }
                 return false
+            }
+            val adjust = !link.local && tuning != null && tuning != updated.colors.tuning
+            if (adjust) {
+                if (!updated.colors.matrix) throw ColorFailure(Problem.NEEDS_MATRIX)
+                if (journal?.approved(requireNotNull(tuning)) != true) throw ColorFailure(Problem.REVIEW)
             }
             if (!link.local && before.value != null && before.value != value) capture(before.value)
             currentCoroutineContext().ensureActive()
             if (generation.get() != epoch) return false
             val changed = before.value != value
-            if (changed || link.local) transport.send(value)
+            if (adjust) pipeline!!.setTuning(requireNotNull(tuning))
+            try {
+                if (changed || link.local) transport.send(value)
+            } catch (e: Exception) {
+                if (adjust) safely { pipeline!!.setTuning(updated.colors.tuning) }
+                throw e
+            }
             if (!link.local && changed) delay(55)
             if (generation.get() != epoch) return false
             val actual = transport.read()
             if (generation.get() != epoch) return false
-            val success = link.local || actual.value == value
+            val success = link.local || (actual.value == value &&
+                (!adjust || pipeline?.status?.tuning == tuning))
             val status = when {
                 link.local -> Write.LOCAL
-                success && !changed -> link.write
+                success && !changed && !adjust -> link.write
                 success -> Write.VERIFIED
                 actual.value == null -> Write.UNVERIFIED
                 else -> Write.REFUSED
@@ -154,7 +207,7 @@ class DisplayController(
                 actual.value == null -> Problem.UNREADABLE
                 else -> Problem.MISMATCH
             }
-            changes.update { it.copy(connection = link.copy(read = actual, write = status),
+            changes.update { it.copy(connection = link.observed(actual).copy(write = status),
                 confirmed = if (success) value else old.confirmed,
                 uncertain = value.takeIf { status == Write.UNVERIFIED },
                 previous = (baseline ?: before.value)?.takeIf { v -> v != value } ?: old.previous,
@@ -162,6 +215,11 @@ class DisplayController(
             if (profile != null && success) onApplied(profile)
             if (!success) stopRealtime()
             return success
+        } catch (e: ColorFailure) {
+            val observed = safely { transport.read() } ?: Reading()
+            changes.update { it.copy(connection = link.observed(observed),issue=e.reason, active=null) }
+            stopRealtime()
+            return false
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -173,6 +231,86 @@ class DisplayController(
             return false
         } finally {
             if (generation.get() == epoch) changes.update { it.copy(applying = false) }
+        }
+    }
+
+    private suspend fun colorAction(block: suspend (ColorPipeline) -> Unit): Boolean = lock.withLock {
+        val surface = pipeline ?: return@withLock false
+        val link = state.value.connection
+        if (!link.online || link.busy) return@withLock false
+        val epoch = generation.get()
+        changes.update { it.copy(applying = true) }
+        try {
+            block(surface)
+            if (epoch != generation.get()) return@withLock false
+            changes.update { it.copy(connection = it.connection.copy(colors = surface.status), issue = Problem.NONE) }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val check = safely { surface.read() } ?: Reading()
+            if (epoch == generation.get()) changes.update {
+                it.copy(connection = it.connection.observed(check), issue = (e as? ColorFailure)?.reason ?: Problem.DENIED)
+            }
+            false
+        } finally {
+            if (epoch == generation.get()) changes.update { it.copy(applying = false) }
+        }
+    }
+
+    suspend fun setLayer(pkg: String, percent: Int) = colorAction { it.setLayer(pkg,percent) }
+
+    suspend fun preview(tuning: Tuning): Boolean {
+        stopRealtime()
+        return colorAction { surface ->
+            val old = state.value.colors.tuning
+            val read = surface.read()
+            if (old != surface.status.tuning || read.value == null) throw ColorFailure(Problem.EXTERNAL)
+            if (!surface.status.matrix) throw ColorFailure(Problem.NEEDS_MATRIX)
+            if (!tuning.readable()) throw ColorFailure(Problem.UNSAFE)
+            val origin = trialOrigin ?: old
+            journal!!.trialBase = origin
+            try {
+                surface.setTuning(tuning)
+                if (surface.read().value != read.value || surface.status.tuning != tuning)
+                    throw ColorFailure(Problem.MISMATCH)
+            } catch (e: Exception) {
+                safely { if (surface.read().value != null && surface.status.tuning == tuning) surface.setTuning(old) }
+                if (trialOrigin == null && surface.status.tuning == old) journal.finishTrial()
+                throw e
+            }
+            trialOrigin = origin
+            changes.update { it.copy(connection = it.connection.observed(read).copy(write=Write.VERIFIED),
+                active = null, trialSeconds = 12) }
+            countdown?.cancel()
+            countdown = scope.launch {
+                for (n in 11 downTo 1) {
+                    delay(1000)
+                    changes.update { it.copy(trialSeconds = n) }
+                }
+                delay(1000)
+                endTrial(false)
+            }
+        }
+    }
+
+    suspend fun endTrial(keep: Boolean): Boolean = colorAction { surface ->
+        val origin = trialOrigin ?: return@colorAction
+        val applied = state.value.colors.tuning
+        try {
+            val read = surface.read()
+            if (read.value == null || surface.status.tuning != applied) throw ColorFailure(Problem.EXTERNAL)
+            if (keep) journal!!.approve(applied) else surface.setTuning(origin)
+            val verify = surface.read()
+            if (verify.value == null || surface.status.tuning != (if (keep) applied else origin))
+                throw ColorFailure(Problem.MISMATCH)
+            journal!!.finishTrial()
+            changes.update { it.copy(connection = it.connection.observed(verify)) }
+        } finally {
+            if (countdown != currentCoroutineContext()[Job]) countdown?.cancel()
+            countdown = null
+            trialOrigin = null
+            changes.update { it.copy(trialSeconds = 0) }
         }
     }
 }

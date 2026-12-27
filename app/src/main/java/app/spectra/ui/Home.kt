@@ -42,6 +42,7 @@ private val Problem.label get() = when (this) {
     Problem.FILTER -> R.string.filter
     Problem.UNREADABLE -> R.string.unreadable
     Problem.EXTERNAL -> R.string.external
+    else -> app.spectra.problemMessage(this)
 }
 @Composable fun Connection.status() = when {
     busy -> s(R.string.checking)
@@ -61,6 +62,7 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
             Text(c.status(), style = MaterialTheme.typography.headlineSmall)
             if (c.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (c.local) Text(s(R.string.access_demo))
+            if (c.colors.relative) Text(s(R.string.shell_hint),color=cs.onSurfaceVariant)
             if (c.problem != Problem.NONE) Text(s(c.problem.label), color = cs.onSurfaceVariant)
             Pick(R.string.access, Access.entries.map { s(it.label) }, data.prefs.access.ordinal) { index ->
                 model.save { it.copy(access = Access.entries[index]) }
@@ -72,6 +74,7 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
             }
             Section(R.string.diagnostics)
             Metric(R.string.uid, c.uid?.toString())
+            c.colors.shellMax?.let { Metric(R.string.shell_base,factor(it)) }
             Metric(R.string.write, s(when (c.write) {
                 Write.LOCAL -> R.string.access_demo
                 Write.UNKNOWN -> if (c.online) R.string.untested else R.string.unavailable
@@ -115,7 +118,7 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
     }
 }
 
-@Composable fun Home(model: MainModel, records: Records, expanded: Boolean, access: () -> Unit) {
+@Composable fun Home(model: MainModel, records: Records, expanded: Boolean, colors: () -> Unit, access: () -> Unit) {
     val state by model.display.collectAsStateWithLifecycle()
     val link = state.connection
     val pulse = feedback()
@@ -132,11 +135,16 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
             Preview(state.selected, state.current.takeUnless { link.local })
             Adjustment(model, records, state)
         }
+        FilledTonalButton(colors,Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+            Glyph(R.drawable.ic_tune,modifier=Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(s(if (state.colors.tuning.neutral) R.string.screen_colors else R.string.screen_on))
+        }
         if (favorites.isNotEmpty()) {
             Text(s(R.string.favorites), Modifier.padding(start = 4.dp),style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 favorites.forEach { p ->
-                    val active = state.active == p.id && state.current == p.value
+                    val active = state.active == p.id && state.current == state.colors.snap(p.value)
                     val standard = records.catalog.standard == p.id
                     val motion = LocalOptions.current.motion
                     val description = listOfNotNull(if (active) s(R.string.active) else null,
@@ -170,7 +178,7 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
     val link = state.connection
     val pulse = feedback()
     Panel(modifier) {
-        SaturationControl(state.selected, { model.select(it) }, model::finish)
+        SaturationControl(state.selected, { model.select(it) }, model::finish,state.colors.shellMax)
         Toggle(R.string.live, records.prefs.realtime, enabled = link.usable) { v ->
             model.save { it.copy(realtime = v) }
         }
@@ -209,7 +217,8 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
     if (restoring) AlertDialog(onDismissRequest = { restoring = false }, title = { Text(s(R.string.restore)) },
         text = {
             Column {
-                listOf(R.string.previous to state.previous, R.string.neutral to 100,
+                listOf(R.string.previous to state.previous, R.string.neutral to 100.takeIf { (state.colors.shellMax ?: 200) >= 100 },
+                    R.string.shell_base to state.colors.shellMax,
                     R.string.original to records.original.takeUnless { link.local }).forEach { (name, value) ->
                     if (value != null) TextButton({
                         restoring = false

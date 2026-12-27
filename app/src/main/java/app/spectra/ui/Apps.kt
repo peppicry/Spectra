@@ -73,6 +73,8 @@ fun AutomationPanel(model: MainModel, prefs: Preferences) {
 @Composable
 fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -> Unit) {
     val ctx = LocalContext.current
+    val display by model.display.collectAsStateWithLifecycle()
+    val colors = display.colors
     var reload by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) { reload++; onPauseOrDispose { } }
     val apps by produceState<List<Installed>?>(null,reload) {
@@ -84,9 +86,10 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
     var pkg by rememberSaveable { mutableStateOf<String?>(null) }
     val catalog = data.catalog
     val forced = catalog.find(assigning)
-    val rows = remember(apps,query,configured,system,catalog.links) {
+    val rows = remember(apps,query,configured,system,catalog.links,colors.layers) {
         apps.orEmpty().filter {
-            (system || !it.system || it.pkg in catalog.links) && (!configured || it.pkg in catalog.links) &&
+            val assigned = it.pkg in catalog.links || it.pkg in colors.layers
+            (system || !it.system || assigned) && (!configured || assigned) &&
                 (it.name.contains(query.trim(),true) || it.pkg.contains(query.trim(),true))
         }
     }
@@ -131,6 +134,7 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
         else if (rows.isEmpty()) item { Text(s(R.string.no_apps)) }
         items(rows, key = { it.pkg }) { row ->
             val link = catalog.links[row.pkg]
+            val layer = colors.layers[row.pkg]
             val profile = catalog.find(link?.profile)
             val bitmap by produceState<ImageBitmap?>(null,row.pkg) {
                 value = withContext(Dispatchers.IO) { runCatching {
@@ -140,6 +144,8 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
             ListItem(content = { Text(row.name) }, supportingContent = {
                 Column {
                     Text(row.pkg,style = MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if (layer != null) Text(s(R.string.saturation)+" · "+layer+"%",
+                        style = MaterialTheme.typography.labelLarge,color=cs.primary)
                     if (profile != null) Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Glyph(profile.symbol.icon,tint=legible(rgb(profile.color),cs.surfaceContainer,3f),
@@ -159,7 +165,7 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                         c.copy(links = c.links + (row.pkg to link.copy(enabled = on)))
                     } },Modifier.semantics { contentDescription = description })
                 } else Glyph(R.drawable.ic_add, s(R.string.choose))
-            }, colors = ListItemDefaults.colors(containerColor = if (link != null) cs.surfaceContainer else Color.Transparent),
+            }, colors = ListItemDefaults.colors(containerColor = if (link != null || layer != null) cs.surfaceContainer else Color.Transparent),
                 modifier = Modifier.clip(MaterialTheme.shapes.large).clickable {
                     if (forced == null) pkg = row.pkg
                     else associate(row.pkg, forced.id.takeUnless { link?.profile == forced.id })
@@ -167,9 +173,31 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
         }
     }
     pkg?.let { key ->
-        ModalBottomSheet(onDismissRequest = { pkg = null }) {
+        ModalBottomSheet(onDismissRequest = { pkg = null },sheetState=fullSheetState()) {
             LazyColumn(contentPadding = PaddingValues(16.dp)) {
                 item { Text(rows.find { it.pkg == key }?.name ?: key, style = MaterialTheme.typography.titleLarge) }
+                if (colors.perApp) item {
+                    val actual = colors.layers[key] ?: 100
+                    var value by rememberSaveable(key,actual) { mutableIntStateOf(actual) }
+                    val title = s(R.string.layer_title)
+                    val scope = rememberCoroutineScope()
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                        InlineValue(title,value,Scale.RELATIVE,cs.primary) { value=it }
+                    }
+                    Text(s(R.string.layer_hint,100),style=MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
+                    Slider(controlledSlider(value.toFloat(),100f),{ value=it.toInt() },
+                        Modifier.fillMaxWidth().semantics { contentDescription=title })
+                    if (display.issue != Problem.NONE)
+                        Text(s(app.spectra.problemMessage(display.issue)),color=cs.error)
+                    FooterActions(R.string.restore,R.string.apply,{ value=100 },{
+                        scope.launch {
+                            model.setLayer(key,value).join()
+                            if (model.display.value.issue == Problem.NONE) pkg=null
+                        }
+                    },secondaryEnabled=value!=100,primaryEnabled=value!=actual && !display.applying,restore=true)
+                    Section(R.string.profile_automation)
+                }
                 item { TextButton({ associate(key,null); pkg = null }) { Text(s(R.string.no_link)) } }
                 if (catalog.profiles.isEmpty()) item { Text(s(R.string.empty_profiles)) }
                 items(catalog.profiles, key = { it.id }) { p ->

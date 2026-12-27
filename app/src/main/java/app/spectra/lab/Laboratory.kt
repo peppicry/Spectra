@@ -29,7 +29,7 @@ private val channels = listOf(R.string.contrast,R.string.red,R.string.green,R.st
 private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448AFF))
 
 @Composable fun Laboratory(catalog: Catalog, global: Int?, initial: LabSettings,
-                          save: (LabSettings) -> Unit, close: () -> Unit) {
+                          save: (LabSettings) -> Unit, screen: (LabSettings) -> Unit, close: () -> Unit) {
     var values by rememberSaveable { mutableStateOf(initial.levels) }
     var cells by rememberSaveable { mutableStateOf(initial.cells) }
     var custom by rememberSaveable { mutableStateOf(initial.matrix) }
@@ -93,31 +93,16 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom=4.dp)) {
                 if (short) Text(s(R.string.lab),style = MaterialTheme.typography.headlineSmall)
                 if (!pinned) photo()
-                channels.forEachIndexed { index, id ->
-                    if (index == 1) LabTitle(R.string.rgb)
-                    val tint = if (index == 0) cs.primary else rgbTracks[index-1]
-                    Channel(s(id),values[index],tint,resetKey) { n ->
-                        values = values.toMutableList().apply { set(index,n) }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth().heightIn(min=52.dp).toggleable(custom,role = Role.Switch) {
-                    focus.clearFocus()
-                    pulse()
-                    custom = it
-                },verticalAlignment=Alignment.CenterVertically) {
-                    Text(s(R.string.matrix),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-                    Switch(custom,null)
-                }
-                Reveal(custom) {
-                    Text(s(R.string.rgb_hint),style = MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
-                    MatrixFields(cells,coefficient) { cells = it }
-                    OutlinedButton({ focus.clearFocus(); cells = defaults.cells },
-                        Modifier.fillMaxWidth().padding(top=8.dp),enabled=coefficient != identity) {
-                        Glyph(R.drawable.ic_restart_alt,modifier=Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(s(R.string.reset_matrix))
-                    }
+                ColorFields(values,cells,custom,coefficient,resetKey,{ values=it },{ cells=it },{ custom=it })
+                OutlinedButton({
+                    val draft = LabSettings(values,custom,if (valid) cells else initial.cells,
+                        profile?.id?.takeUnless { profile == catalog.profiles.firstOrNull() },image)
+                    save(draft)
+                    screen(draft)
+                }, Modifier.fillMaxWidth().padding(top=8.dp),enabled=!custom || valid) {
+                    Glyph(R.drawable.ic_tune,modifier=Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(s(R.string.screen_open))
                 }
                 if (profile != null) {
                     LabTitle(R.string.transition)
@@ -147,6 +132,39 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
                     profile?.id?.takeUnless { profile == catalog.profiles.firstOrNull() },image))
                 close()
             },secondaryEnabled=changed,primaryEnabled=!custom || valid,restore=true)
+        }
+    }
+}
+
+@Composable internal fun ColorFields(values: List<Int>, cells: List<String>, custom: Boolean,
+    coefficient: List<Float?>, resetKey: Int, onValues: (List<Int>)->Unit,
+    onCells: (List<String>)->Unit, onCustom: (Boolean)->Unit) {
+    val focus = LocalFocusManager.current
+    val pulse = feedback()
+    channels.forEachIndexed { index, id ->
+        if (index == 1) LabTitle(R.string.rgb)
+        val tint = if (index == 0) cs.primary else rgbTracks[index-1]
+        Channel(s(id),values[index],tint,resetKey) { n ->
+            onValues(values.toMutableList().apply { set(index,n) })
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min=52.dp).toggleable(custom,role = Role.Switch) {
+        focus.clearFocus()
+        pulse()
+        onCustom(it)
+    },verticalAlignment=Alignment.CenterVertically) {
+        Text(s(R.string.matrix),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+        Switch(custom,null)
+    }
+    Reveal(custom) {
+        Text(s(R.string.rgb_hint),style = MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
+        MatrixFields(cells,coefficient) { onCells(it) }
+        OutlinedButton({ focus.clearFocus(); onCells(defaults.cells) },
+            Modifier.fillMaxWidth().padding(top=8.dp),enabled=coefficient != identity) {
+            Glyph(R.drawable.ic_restart_alt,modifier=Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(s(R.string.reset_matrix))
         }
     }
 }

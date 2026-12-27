@@ -22,7 +22,8 @@ import app.spectra.domain.parseFactor
 import kotlin.math.*
 
 enum class Scale(val max: Int, val neutral: Int, val suffix: String) {
-    FACTOR(200,100,""), HUE(360,0,"°"), SATURATION(100,0,"%"), LIGHTNESS(100,50,"%");
+    FACTOR(200,100,""), HUE(360,0,"°"), SATURATION(100,0,"%"), LIGHTNESS(100,50,"%"),
+    RELATIVE(100,100,"%");
 
     fun parse(text: String): Int? =
         if (this == FACTOR) parseFactor(text) else text.trim().takeIf { it.matches(Regex("[0-9]{1,3}")) }
@@ -30,12 +31,13 @@ enum class Scale(val max: Int, val neutral: Int, val suffix: String) {
 }
 
 @Composable
-fun PreciseDialog(title: String, value: Int, unit: Scale, dismiss: () -> Unit, confirm: (Int) -> Unit) {
+fun PreciseDialog(title: String, value: Int, unit: Scale, dismiss: () -> Unit,
+                  max: Int = unit.max, confirm: (Int) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     fun input(n: Int) = if (unit == Scale.FACTOR) decimal(n,locale) else n.toString()
     fun label(n: Int) = input(n) + unit.suffix
     var buffer by rememberSaveable { mutableStateOf(input(value)) }
-    val parsed = unit.parse(buffer)
+    val parsed = unit.parse(buffer)?.takeIf { it <= max }
     val pulse = feedback()
     fun select(n: Int) {
         if (n == unit.neutral && parsed != n) pulse()
@@ -56,14 +58,15 @@ fun PreciseDialog(title: String, value: Int, unit: Scale, dismiss: () -> Unit, c
                         fontFeatureSettings = "tnum"),
                     keyboardOptions = KeyboardOptions(keyboardType =
                         if (unit == Scale.FACTOR) KeyboardType.Decimal else KeyboardType.Number))
-                FilledTonalIconButton({ select((parsed ?: value)+1) },enabled = (parsed ?: value) < unit.max) {
+                FilledTonalIconButton({ select((parsed ?: value)+1) },enabled = (parsed ?: value) < max) {
                     Glyph(R.drawable.ic_add,s(R.string.increase_value,title))
                 }
             }
-            Text(s(if (parsed == null) R.string.invalid_number else R.string.range_hint,label(0),label(unit.max)),
+            Text(s(if (parsed == null) R.string.invalid_number else R.string.range_hint,label(0),label(max)),
                 style = MaterialTheme.typography.bodySmall,color = if (parsed == null) cs.error else cs.onSurfaceVariant)
-            TextButton({ select(unit.neutral) }, enabled = parsed != unit.neutral) {
-                Text(s(R.string.restore_value,label(unit.neutral)))
+            val reset = minOf(unit.neutral,max)
+            TextButton({ select(reset) }, enabled = parsed != reset) {
+                Text(s(R.string.restore_value,label(reset)))
             }
         }
     },confirmButton = {
@@ -81,13 +84,13 @@ fun InlineValue(title: String, value: Int, unit: Scale, color: Color, onChange: 
         Text(label, color = color, maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(
             fontFeatureSettings = "tnum",textAlign = TextAlign.End))
     }
-    if (edit) PreciseDialog(title,value,unit,{ edit = false },onChange)
+    if (edit) PreciseDialog(title,value,unit,{ edit = false },confirm = onChange)
 }
 
 /** The thumb follows the gesture directly. Only an explicit reset animates the track. */
 @Composable
 fun FactorSlider(title: String, value: Int, tint: Color, modifier: Modifier = Modifier,
-                 resetKey: Int = 0, finish: () -> Unit = {}, change: (Int) -> Unit) {
+                 resetKey: Int = 0, finish: () -> Unit = {}, maximum: Int = 200, change: (Int) -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val dragging by interactions.collectIsDraggedAsState()
     val pulse = feedback()
@@ -107,18 +110,20 @@ fun FactorSlider(title: String, value: Int, tint: Color, modifier: Modifier = Mo
     val marker = ink(tint)
     val point = cs.onSurfaceVariant
     val label = factor(value)
-    Slider(controlledSlider(visible,200f),{ v ->
-        val n = v.roundToInt().coerceIn(0,200)
+    val track = key(maximum) { controlledSlider(visible,maximum.coerceAtLeast(1).toFloat()) }
+    Slider(track,{ v ->
+        val n = v.roundToInt().coerceIn(0,maximum)
         if (n != value) {
             if (n == 100 || value < 100 && n > 100 || value > 100 && n < 100) pulse()
             change(n)
         }
     },modifier.heightIn(min=48.dp).semantics { contentDescription = title; stateDescription = label },
-        interactionSource = interactions, onValueChangeFinished = finish, colors = colors,track = { state ->
+        enabled = maximum > 0, interactionSource = interactions, onValueChangeFinished = finish, colors = colors,track = { state ->
             SliderDefaults.Track(sliderState = state,colors = colors,modifier = Modifier.drawWithContent {
                 drawContent()
-                if (abs(visible - 100f) > 6f) drawCircle(
-                    if (visible > 100f) marker.copy(alpha=.65f) else point.copy(alpha=.75f),2.dp.toPx(),center)
+                if (maximum > 100 && abs(visible - 100f) > 6f) drawCircle(
+                    if (visible > 100f) marker.copy(alpha=.65f) else point.copy(alpha=.75f),2.dp.toPx(),
+                    center.copy(x = size.width * 100f / maximum))
             })
         })
 }

@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
             }
         }
         items(catalog.profiles, key = { it.id }) { p ->
-            val selected = display.active == p.id && display.current == p.value
+            val selected = display.active == p.id && display.current == display.colors.snap(p.value)
             val surface by animateColorAsState(if (selected) cs.primaryContainer else cs.surfaceContainer,
                 if (motion) tween(180) else snap(), label = "profile")
             val title = p.title()
@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
                         Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                         Text(listOfNotNull(factor(p.value), if (selected) s(R.string.active) else null,
                             if (catalog.standard == p.id) s(R.string.default_label) else null,
+                            if (p.tuning != null) s(R.string.screen_colors) else null,
                             if (count > 0) pluralStringResource(R.plurals.app_count, count, count) else null)
                             .joinToString(" · "), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                             color = legible(cs.onSurfaceVariant,surface))
@@ -108,7 +109,8 @@ import kotlinx.coroutines.launch
     }
     editing?.let { id ->
         val original = catalog.find(id)
-        ProfileEditor(original, display.current.takeUnless { display.connection.local }, { editing = null }) { updated ->
+        ProfileEditor(original, display.current.takeUnless { display.connection.local }, display.colors.tuning,
+            { editing = null }) { updated ->
             model.profiles { c ->
                 c.copy(profiles = if (original == null) c.profiles + updated
                     else c.profiles.map { if (it.id == id) updated else it })
@@ -138,7 +140,8 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable private fun ProfileEditor(original: Profile?, global: Int?, close: () -> Unit, save: (Profile) -> Unit) {
+@Composable private fun ProfileEditor(original: Profile?, global: Int?, current: Tuning,
+    close: () -> Unit, save: (Profile) -> Unit) {
     val labels = listOf(R.string.preset0,R.string.preset1,R.string.preset2,R.string.preset3,R.string.preset4,R.string.preset5)
     val existing = original?.title().orEmpty()
     var name by rememberSaveable { mutableStateOf(existing) }
@@ -146,6 +149,9 @@ import kotlinx.coroutines.launch
     var color by rememberSaveable { mutableIntStateOf(original?.color ?: ACID) }
     var value by rememberSaveable { mutableIntStateOf(original?.value ?: 100) }
     var favorite by rememberSaveable { mutableStateOf(original?.favorite ?: false) }
+    var include by rememberSaveable { mutableStateOf(original?.tuning != null) }
+    var useCurrent by rememberSaveable { mutableStateOf(original?.tuning == null) }
+    val colors = if (useCurrent) current else original?.tuning ?: current
     ModalBottomSheet(onDismissRequest = close, sheetState = fullSheetState()) {
         Column(Modifier.padding(horizontal = 16.dp).imePadding().padding(bottom = 14.dp)) {
             Text(s(if (original == null) R.string.new_profile else R.string.edit_profile),
@@ -156,6 +162,15 @@ import kotlinx.coroutines.launch
                     Modifier.fillMaxWidth(), label = { Text(s(R.string.name)) }, singleLine = true)
                 Preview(value,global,compact = true)
                 Panel { SaturationControl(value,{ value = it },{}); Spacer(Modifier.height(16.dp)) }
+                Panel {
+                    Toggle(R.string.screen_profile,include,s(R.string.current_screen)) {
+                        include = it
+                        if (it) useCurrent = true
+                    }
+                    if (include) Text(s(R.string.screen_summary,*colors.levels.map { factor(it) }.toTypedArray()),
+                        Modifier.padding(horizontal=16.dp).padding(bottom=12.dp),
+                        color = cs.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)
+                }
                 Section(R.string.icon)
                 FlowRow {
                     Symbol.entries.forEach { icon ->
@@ -172,7 +187,8 @@ import kotlinx.coroutines.launch
                 TextButton(close) { Text(s(R.string.cancel)) }
                 Button({
                     val storedName = if (original != null && name.trim() == existing) original.name else name.trim()
-                    save(Profile(original?.id ?: UUID.randomUUID().toString(),storedName,value,symbol,color,favorite))
+                    save(Profile(original?.id ?: UUID.randomUUID().toString(),storedName,value,symbol,color,favorite,
+                        colors.takeIf { include }))
                 }, enabled = name.isNotBlank()) { Text(s(R.string.save)) }
             }
         }

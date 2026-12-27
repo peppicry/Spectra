@@ -1,6 +1,7 @@
 package app.spectra.domain
 
-data class Session(val baseline: Int, val owned: Int)
+data class Session(val baseline: Int, val owned: Int,
+    val beforeColors: Tuning = Tuning(), val ownedColors: Tuning = Tuning())
 data class Plan(val value: Int, val profile: String? = null, val done: Boolean = false)
 
 object Automation {

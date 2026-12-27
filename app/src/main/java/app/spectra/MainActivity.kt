@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }) { current, expanded ->
                         when (current) {
-                            Page.HOME -> Home(model,records,expanded) { sheet = "access" }
+                            Page.HOME -> Home(model,records,expanded,{ sheet = "screen" }) { sheet = "access" }
                             Page.PROFILES -> Profiles(model,records.catalog,snackbar) { assign = it; page = Page.APPS }
                             Page.APPS -> Apps(model,records,assign) { assign = null }
                             Page.SETTINGS -> SettingsScreen(model,records,{ sheet = "access" },
@@ -89,11 +89,15 @@ class MainActivity : AppCompatActivity() {
                     when (sheet) {
                         "access" -> AccessSheet(model) { sheet = "" }
                         "updates" -> UpdateSheet(model, records.prefs.updates) { sheet = "" }
+                        "screen", "fromLab" -> app.spectra.lab.ScreenColors(model,records,sheet == "fromLab") { sheet = "" }
                         "lab" -> {
                             val display by model.display.collectAsStateWithLifecycle()
                             app.spectra.lab.Laboratory(records.catalog,display.current.takeUnless {
                                 display.connection.local }, records.prefs.lab, { settings ->
                                 model.save { it.copy(lab = settings) }
+                            }, { settings ->
+                                model.screenDraft = settings
+                                sheet = "fromLab"
                             }) { sheet = "" }
                         }
                         "appearance" -> Appearance(model,records.prefs) { sheet = "" }
@@ -110,5 +114,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         model.app.launchIO { model.app.start(true) }
         model.app.updates.onForeground()
+    }
+    override fun onStop() {
+        super.onStop()
+        if (model.display.value.trialSeconds > 0) model.endTrial(false)
     }
 }

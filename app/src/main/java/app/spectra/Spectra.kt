@@ -19,7 +19,9 @@ class Spectra : Application() {
             if (repo.ready().original == null) repo.capture(value)
         }, { id ->
             repo.catalog { if (it.find(id) != null && id != it.last) it.copy(last = id) else it }
-        })
+        }, journal = ScreenJournal(this),
+            user = android.os.Process.myUserHandle().hashCode(),
+            profileColors = { repo.state.value.catalog.find(it)?.tuning })
     }
     @Volatile private var started = false
     private val firstLaunch = java.util.concurrent.atomic.AtomicBoolean(true)
@@ -65,6 +67,7 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     val display = app.controller.state
     val notices = app.notices
     val draft = MutableStateFlow<Preferences?>(null)
+    var screenDraft: LabSettings? = null
     fun refresh(tryRoot: Boolean = false) = app.launchIO {
         app.controller.connect(app.repo.ready().prefs.access, tryRoot)
     }
@@ -88,11 +91,32 @@ class MainModel(application: Application) : AndroidViewModel(application) {
         if (app.controller.apply(value, profile)) {
             if (restore && !display.value.connection.local) app.repo.capture(null)
             notices.tryEmit(if (display.value.connection.local) R.string.demo_applied else R.string.applied)
-        } else if (!display.value.connection.usable) notices.tryEmit(R.string.unavailable)
+        } else notices.tryEmit(problemMessage(display.value.issue))
+    }
+    fun preview(tuning: Tuning) = app.launchIO {
+        if (!app.controller.preview(tuning)) notices.tryEmit(problemMessage(display.value.issue))
+    }
+    fun endTrial(keep: Boolean) = app.launchIO {
+        if (!app.controller.endTrial(keep)) notices.tryEmit(problemMessage(display.value.issue))
+    }
+    fun setLayer(pkg: String, percent: Int) = app.launchIO {
+        notices.tryEmit(if (app.controller.setLayer(pkg,percent)) R.string.layer_changed else problemMessage(display.value.issue))
     }
     fun transfer(uri: Uri, importing: Boolean, profiles: Boolean) = app.launchIO {
         app.repo.transfer(uri, importing, profiles)
         if (importing && !profiles) refresh()
         notices.tryEmit(R.string.ok)
     }
+}
+
+fun problemMessage(problem: Problem) = when (problem) {
+    Problem.SHELL_RANGE -> R.string.shell_range
+    Problem.NEEDS_MATRIX -> R.string.matrix_needed
+    Problem.REVIEW -> R.string.review_tuning
+    Problem.UNSAFE -> R.string.unsafe_tuning
+    Problem.EXTERNAL -> R.string.external
+    Problem.FILTER -> R.string.filter
+    Problem.MISMATCH -> R.string.mismatch
+    Problem.DENIED -> R.string.denied
+    else -> R.string.unavailable
 }

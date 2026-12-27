@@ -8,7 +8,8 @@ fun parseFactor(text: String): Int? {
     return (normalized.toDouble() * 100).roundToInt().takeIf { it in 0..200 }
 }
 
-enum class Problem { NONE, NO_SERVICE, PERMISSION, WRONG_UID, NO_COMPOSITOR, NO_SU, LOST, DENIED, MISMATCH, FILTER, UNREADABLE, EXTERNAL }
+enum class Problem { NONE, NO_SERVICE, PERMISSION, WRONG_UID, NO_COMPOSITOR, NO_SU, LOST, DENIED, MISMATCH, FILTER, UNREADABLE, EXTERNAL,
+    SHELL_RANGE, NEEDS_MATRIX, UNSAFE, REVIEW }
 data class Reading(val value: Int? = null, val problem: Problem = Problem.UNREADABLE)
 enum class Write { UNKNOWN, VERIFIED, UNVERIFIED, REFUSED, LOCAL }
 
@@ -16,15 +17,18 @@ object MatrixReader {
     private val pattern = Regex("""colorTransformMatrix\s*=\s*\[\s*((?:\[[^\]]{1,200}]\s*,?\s*){4})]""")
     private val weights = doubleArrayOf(.213, .715, .072)
 
+    fun raw(text: String): List<Double>? {
+        val matrices = pattern.findAll(text).take(2).toList()
+        if (matrices.size != 1) return null
+        return matrices.first().groupValues[1].split('[',']',',',' ','\t','\n')
+            .filter { it.isNotBlank() }.map { it.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null }
+            .takeIf { it.size == 16 }
+    }
+
     /** Only a pure saturation matrix, optionally multiplied by a common dimming gain, is identifiable. */
     fun read(text: String): Reading {
-        val matrices = pattern.findAll(text).take(2).toList()
-        if (matrices.isEmpty()) return Reading()
         val conflict = Reading(problem = Problem.FILTER)
-        if (matrices.size != 1) return conflict
-        val values = matrices.first().groupValues[1].split('[',']',',',' ','\t','\n')
-            .filter { it.isNotBlank() }.map { it.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return conflict }
-        if (values.size != 16) return conflict
+        val values = raw(text) ?: return if (pattern.containsMatchIn(text)) conflict else Reading()
         val gain = (0..2).sumOf { r -> (0..2).sumOf { c -> values[4*r+c] } } / 3.0
         if (gain !in .15..1.004) return conflict
         val trace = values[0] + values[5] + values[10]

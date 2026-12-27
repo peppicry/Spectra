@@ -17,7 +17,8 @@ data class Profile(
     val value: Int = 100,
     val symbol: Symbol = Symbol.ORIGINAL,
     val color: Int = ACID,
-    val favorite: Boolean = false
+    val favorite: Boolean = false,
+    val tuning: Tuning? = null
 ) {
     init { require(value in 0..200 && color in 0..0xFFFFFF) }
 }

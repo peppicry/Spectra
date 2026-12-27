@@ -79,12 +79,30 @@ object Json {
             List(9) { cells.get(it) as String }, ref("transition"), integer("image", 0..6))
     }
 
+    fun tuning(t: Tuning) = JSONObject().put("levels", JSONArray(t.levels)).put("mix", JSONArray(t.mix))
+    fun tuning(obj: JSONObject): Tuning {
+        val levels = obj.getJSONArray("levels")
+        val mix = obj.getJSONArray("mix")
+        require(levels.length() == 4 && mix.length() == 9)
+        val t = Tuning(List(4) { levels.get(it) as Int }, List(9) { (mix.get(it) as Number).toFloat() })
+        t.lab() // Ensure each coefficient can be edited in the existing Lab fields.
+        return t
+    }
+
+    fun composition(c: Composition): String = tuning(c.tuning).put("base",c.base.saturation)
+        .put("dim",c.base.dim.toDouble()).put("percent",c.percent).toString()
+    fun composition(text: String): Composition = with(JSONObject(text)) {
+        Composition(DisplayBase(integer("base",0..200),getDouble("dim").toFloat()),tuning(this),
+            integer("percent",0..100))
+    }
+
     fun encode(c: Catalog) = JSONObject().apply {
         put("type", "spectra.profiles"); put("default", c.standard); put("last", c.last)
         put("profiles", JSONArray().apply {
             c.profiles.forEach { p ->
                 put(JSONObject().put("id", p.id).put("name", p.name).put("value", p.value)
-                    .put("color", p.color).put("symbol", p.symbol.name).put("favorite", p.favorite))
+                    .put("color", p.color).put("symbol", p.symbol.name).put("favorite", p.favorite)
+                    .put("tuning",p.tuning?.let { tuning(it) }))
             }
         })
         put("links", JSONObject().apply {
@@ -105,7 +123,8 @@ object Json {
                 require(id.matches(key) && name.length <= 60 && name.none(Char::isISOControl))
                 require(name.isNotBlank() || key.matches(Regex("preset[0-5]")))
                 Profile(key, name, integer("value", 0..200), Symbol.valueOf(text("symbol")),
-                    integer("color", 0..0xffffff), bool("favorite"))
+                    integer("color", 0..0xffffff), bool("favorite"),
+                    if (has("tuning")) tuning(getJSONObject("tuning")) else null)
             }
         }
         val ids = profiles.map { it.id }.toSet()

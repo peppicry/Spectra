@@ -99,15 +99,19 @@ class FocusService : AccessibilityService() {
                     val display = app.controller.state.value
                     val actual = display.identified ?: return@withLock
                     if (!display.connection.online || !display.connection.usable) return@withLock
-                    if (original != null && original.owned != actual) {
+                    if (display.trialSeconds > 0) return@withLock
+                    if (original != null && (original.owned != actual || original.ownedColors != display.colors.tuning)) {
                         app.repo.session(null)
                         return@withLock
                     }
                     val previous = original?.baseline ?: actual
-                    val pending = Session(previous, plan.value)
-                    if (actual != plan.value) {
+                    val before = original?.beforeColors ?: display.colors.tuning
+                    val colors = data.catalog.find(plan.profile)?.tuning ?: before
+                    val pending = Session(previous, display.colors.snap(plan.value),before,colors)
+                    if (actual != pending.owned || display.colors.tuning != colors) {
                         app.repo.session(pending)
-                        if (!app.controller.apply(plan.value, plan.profile, expected = actual)) {
+                        if (!app.controller.apply(plan.value, plan.profile, expected = actual,
+                            tuning = colors, expectedColors = display.colors.tuning)) {
                             if (app.controller.state.value.identified == actual) app.repo.session(original)
                             return@withLock
                         }
@@ -126,7 +130,8 @@ class FocusService : AccessibilityService() {
         app.launchIO {
             serial.withLock {
                 val session = app.repo.session() ?: return@withLock
-                if (app.controller.apply(session.baseline, expected = session.owned)) app.repo.session(null)
+                if (app.controller.apply(session.baseline, expected = session.owned,
+                    tuning = session.beforeColors,expectedColors = session.ownedColors)) app.repo.session(null)
             }
         }
         return super.onUnbind(intent)

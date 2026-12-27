@@ -22,15 +22,24 @@ class Repository(private val context: Context, scope: CoroutineScope) {
     private val captured = intPreferencesKey("original")
     private val autoBase = intPreferencesKey("auto_base")
     private val autoOwned = intPreferencesKey("auto_owned")
+    private val beforeColors = stringPreferencesKey("auto_before_colors")
+    private val ownedColors = stringPreferencesKey("auto_owned_colors")
     private val db = context.store
     suspend fun session(): Session? {
         val d = db.data.first()
-        return Session(d[autoBase] ?: return null, d[autoOwned] ?: return null)
+        return Session(d[autoBase] ?: return null, d[autoOwned] ?: return null,
+            d[beforeColors]?.let { Json.tuning(org.json.JSONObject(it)) } ?: Tuning(),
+            d[ownedColors]?.let { Json.tuning(org.json.JSONObject(it)) } ?: Tuning())
     }
     suspend fun session(s: Session?) {
         db.edit {
-            if (s == null) { it.remove(autoBase); it.remove(autoOwned) }
-            else { it[autoBase] = s.baseline; it[autoOwned] = s.owned }
+            if (s == null) {
+                it.remove(autoBase); it.remove(autoOwned); it.remove(beforeColors); it.remove(ownedColors)
+            } else {
+                it[autoBase] = s.baseline; it[autoOwned] = s.owned
+                it[beforeColors] = Json.tuning(s.beforeColors).toString()
+                it[ownedColors] = Json.tuning(s.ownedColors).toString()
+            }
         }
     }
     val error = MutableStateFlow(false)

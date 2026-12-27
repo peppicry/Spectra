@@ -1,0 +1,227 @@
+package app.spectra
+
+import app.spectra.data.Json
+import app.spectra.domain.*
+import app.spectra.system.*
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.Locale
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class ColorPipelineTest {
+    private val base = DisplayBase(120,.8680144f)
+    private val red = Tuning(listOf(100,60,100,100))
+    private class Journal : ColorStore {
+        override var owned: Composition? = null
+        override var trialBase: Tuning? = null
+        val confirmed = mutableSetOf<Tuning>()
+        override fun approved(tuning: Tuning) = tuning.neutral || tuning in confirmed
+        override fun approve(tuning: Tuning) { confirmed += tuning }
+    }
+    private inner class Port(val uid: Int = 1000): Transport, ColorPort {
+        var config = Composition(base)
+        var external: String? = null
+        var app = 100
+        var matrices = 0
+        var direct = 0
+        var shell = 0
+        var ignored = false
+        override suspend fun probe() = Connection(if (uid==2000) Access.SHIZUKU else Access.SYSTEM,uid,true)
+        override suspend fun read() = MatrixReader.read(query(ColorRequest.Screen))
+        override suspend fun send(value: Int) {
+            direct++
+            config = config.copy(base=config.base.copy(saturation=value))
+        }
+        override suspend fun matrix(values: List<Float>) {
+            matrices++
+            if (ignored) return
+            val tuning = listOf(Tuning(),red,Tuning(listOf(200,100,100,100))).single {
+                it.affine(config.base.dim)==values
+            }
+            config=config.copy(tuning=tuning)
+        }
+        override suspend fun query(request: ColorRequest): String = when(request) {
+            ColorRequest.Screen -> external ?: "colorTransformMatrix=[" + config.expected().chunked(4)
+                .joinToString("") { row -> row.joinToString(",","[","]") { String.format(Locale.US,"%.3f",it) } } + "]"
+            ColorRequest.Help -> "set-saturation LEVEL\nset-layer-saturation LEVEL CALLER_PACKAGE TARGET_PACKAGE"
+            ColorRequest.Mode -> "0"
+            is ColorRequest.Coefficients -> "-0.4429953456\n-0.2434077725\n0.9809063061"
+            ColorRequest.Report -> "Global saturation:\n    Activated: "+(config.percent<100)+
+                "\nApp Saturation:\n    my.target:\n        0:\n            mSaturationLevels: {"+
+                (if (app==100) "" else "app.spectra="+app)+"}\nReduce bright colors:\n    Activated: true\n    mStrength = 30\n"
+            is ColorRequest.Relative -> {
+                shell++
+                config=config.copy(percent=request.args.last().toInt())
+                ""
+            }
+            is ColorRequest.Layer -> {
+                assertEquals("my.target",request.args.last())
+                app = request.args[3].toInt()
+                ""
+            }
+        }
+    }
+
+    @Test fun helpCanReturnUsageWithNonzeroExitButWritesCannot() {
+        val help = "  set-saturation LEVEL\n    set-layer-saturation LEVEL CALLER_PACKAGE TARGET_PACKAGE\n"
+        val result = checkedOutput(ColorRequest.Help.args,255,help,"")
+        assertTrue(result.startsWith("set-saturation "))
+        assertTrue(result.contains("set-layer-saturation "))
+        assertEquals(result,checkedOutput(ColorRequest.Help.args,255,"",help))
+        assertEquals("",checkedOutput(ColorRequest.Help.args,1,"","Permission denied"))
+        assertTrue(runCatching { checkedOutput(ColorRequest.Relative(95).args,255,help,"") }.isFailure)
+        assertTrue(runCatching { checkedOutput(ColorRequest.Layer("org.example",60).args,0,"","refused") }.isFailure)
+    }
+
+    @Test fun physicalReadbackAndOffsets() {
+        val starting = "colorTransformMatrix=[[1.005,-0.124,-0.012,0.000][-0.037,0.917,-0.012,0.000][-0.037,-0.124,1.029,0.000][0.000,0.000,0.000,1.000]]"
+        val atMax = "colorTransformMatrix=[[2.009,-0.248,-0.025,-0.434][-0.074,1.835,-0.025,-0.434][-0.074,-0.248,2.058,-0.434][0.000,0.000,0.000,1.000]]"
+        val reduced = "colorTransformMatrix=[[0.965,-0.087,-0.009,0.000][-0.025,0.903,-0.009,0.000][-0.025,-0.087,0.981,0.000][0.000,0.000,0.000,1.000]]"
+        assertTrue(Composition(base).matches(MatrixReader.raw(starting)))
+        assertTrue(Composition(base,percent=95).matches(MatrixReader.raw(reduced)))
+        val max = Tuning(listOf(200,100,100,100))
+        assertTrue(Composition(base,max).matches(MatrixReader.raw(atMax)))
+        assertFalse(Composition(base,max).matches(MatrixReader.raw(atMax+"\n"+starting)))
+        assertEquals(Problem.FILTER,MatrixReader.read(atMax).problem)
+        assertFalse(Tuning(listOf(0,100,100,100)).readable())
+        assertFalse(Tuning(listOf(100,0,0,0)).readable())
+        val args=matrixArgs(max.affine(base.dim)).toList()
+        assertEquals(listOf("/system/bin/service","call","SurfaceFlinger","1015","i32","1"),args.take(6))
+        val wire=args.drop(6).chunked(2).map { assertEquals("f",it.first()); it[1].toFloat() }
+        assertEquals(listOf(0f,0f,0f,1f),listOf(wire[3],wire[7],wire[11],wire[15]))
+        assertEquals(-.4340072f,wire[12],.000001f)
+    }
+
+    @Test fun channelsChangeOnlyTheirOwnRow() {
+        val original=Composition(base).expected()
+        for (c in 0..2) for (value in 0..200) {
+            val t=Tuning(listOf(100,100,100,100).toMutableList().apply { set(1+c,value) })
+            val output=Composition(base,t).expected()
+            for(i in 0..15) assertEquals(original[i]*(if (i/4==c) value/100f else 1f),output[i],.000001f)
+        }
+    }
+
+    @Test fun allShellPositionsStayWithinTheBase() {
+        for (limit in 0..200) for (n in 0..200) {
+            val snapped=RelativeSaturation.snap(n,limit)
+            assertTrue(snapped in 0..limit)
+            assertEquals(snapped,RelativeSaturation.snap(snapped,limit))
+            if (snapped<limit) assertTrue(RelativeSaturation.step(snapped,limit,1)>snapped)
+            if (snapped>0) assertTrue(RelativeSaturation.step(snapped,limit,-1)<snapped)
+        }
+        assertEquals(114,RelativeSaturation.snap(114,120))
+        assertEquals(102,RelativeSaturation.step(100,200,1))
+        assertEquals(0,RelativeSaturation.snap(10,0))
+    }
+
+    @Test fun roundTripsAndValidation() {
+        val p=Profile("special","Colors",120,tuning=red)
+        val catalog=Catalog(listOf(p),standard=null)
+        assertEquals(catalog,Json.catalog(Json.encode(catalog)))
+        val record=Composition(base,red)
+        assertEquals(record,Json.composition(Json.composition(record)))
+        assertTrue(runCatching { ColorRequest.Layer("my.target; echo",60) }.isFailure)
+        assertTrue(runCatching { ColorRequest.Relative(101) }.isFailure)
+        assertTrue(runCatching { Tuning(mix=List(9) { Float.NaN }) }.isFailure)
+        val users="App Saturation:\n    pkg:\n        10:\n            mSaturationLevels: {another=2, app.spectra=90}\n        0:\n            mSaturationLevels: {other=50}"
+        assertEquals(mapOf("pkg" to 90),TintReport.parse(users,10).layers)
+        assertTrue(TintReport.parse(users,0).layers.isEmpty())
+    }
+
+    @Test fun shellOwnershipAndApps() = runTest {
+        val port = Port(2000)
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.AUTO)
+        assertEquals(120,ctrl.state.value.colors.shellMax)
+        assertFalse(ctrl.apply(121))
+        assertTrue(ctrl.apply(114))
+        assertEquals(95,port.config.percent)
+        assertEquals(0,port.direct)
+        assertFalse(ctrl.preview(red))
+        assertTrue(ctrl.setLayer("my.target",60))
+        assertEquals(60,ctrl.state.value.colors.layers["my.target"])
+        assertEquals(114,ctrl.state.value.current)
+        assertTrue(ctrl.setLayer("my.target",100))
+        ctrl.connect(Access.AUTO)
+        assertEquals(120,ctrl.state.value.colors.shellMax)
+        assertTrue(ctrl.apply(120))
+        assertNull(journal.owned)
+        assertEquals(0,port.matrices)
+    }
+
+    @Test fun timeoutConfirmationRestartAndIndependentSaturation() = runTest {
+        val p=Port()
+        val j=Journal()
+        val ctrl=DisplayController(backgroundScope,{},{},j){p}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.preview(red))
+        assertEquals(red,p.config.tuning)
+        advanceTimeBy(13000)
+        assertEquals(Composition(base),p.config)
+        assertNull(j.trialBase)
+        assertTrue(ctrl.preview(red))
+        assertTrue(ctrl.endTrial(true))
+        assertTrue(ctrl.apply(135))
+        assertEquals(red,p.config.tuning)
+        val other=DisplayController(backgroundScope,{},{},j){p}
+        other.connect(Access.AUTO)
+        assertEquals(135,other.state.value.identified)
+        assertEquals(red,other.state.value.colors.tuning)
+        assertTrue(other.preview(Tuning()))
+        assertTrue(other.endTrial(true))
+        assertEquals(135,p.config.factor)
+        assertNull(j.owned)
+    }
+
+    @Test fun interruptedResetRestoresPreviouslyConfirmedColors() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.AUTO)
+        assertTrue(ctrl.preview(red))
+        assertTrue(ctrl.endTrial(true))
+        assertTrue(ctrl.preview(Tuning()))
+        assertTrue(port.config.tuning.neutral)
+        ctrl.disconnect()
+        ctrl.connect(Access.AUTO)
+        assertEquals(red,port.config.tuning)
+        assertEquals(red,ctrl.state.value.colors.tuning)
+        assertNull(journal.trialBase)
+    }
+
+    @Test fun foreignMatrixWinsAndNoAdoptionOfExternalShellFilter() = runTest {
+        val p=Port()
+        val ctrl=DisplayController(backgroundScope,{},{},Journal()){p}
+        ctrl.connect(Access.AUTO)
+        assertTrue(ctrl.preview(red))
+        p.external="colorTransformMatrix=[[.4,-1,-.2,1][-.5,-.2,-.2,1][-.6,-1,.7,1][0,0,0,1]]"
+        assertFalse(ctrl.endTrial(false))
+        assertEquals(1,p.matrices)
+        val foreign=Port(2000).also { it.config=Composition(base,percent=95) }
+        val shell=DisplayController(backgroundScope,{},{},Journal()){foreign}
+        shell.connect(Access.AUTO)
+        assertFalse(shell.apply(90))
+        assertEquals(0,foreign.shell)
+    }
+
+    @Test fun rejectUnverifiedAndUnapprovedColors() = runTest {
+        val p=Port()
+        val j=Journal()
+        val ctrl=DisplayController(backgroundScope,{},{},j){p}
+        ctrl.connect(Access.AUTO)
+        assertFalse(ctrl.apply(130,tuning=red))
+        assertEquals(0,p.direct)
+        p.ignored=true
+        assertFalse(ctrl.preview(red))
+        assertNull(j.owned)
+        assertEquals(Composition(base),p.config)
+        p.ignored=false
+        assertTrue(ctrl.preview(red))
+        val recovered=DisplayController(backgroundScope,{},{},j){p}
+        recovered.connect(Access.AUTO)
+        assertEquals(Composition(base),p.config)
+        assertNull(j.trialBase)
+    }
+}

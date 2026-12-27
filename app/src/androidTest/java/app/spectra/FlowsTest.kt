@@ -96,9 +96,15 @@ class FlowsTest {
         find(R.string.apply).performScrollTo().performClick()
         rule.waitUntil(4000) { app.controller.state.value.confirmed == 135 }
         find(R.string.apply).assertIsNotEnabled()
-        find(R.string.restore).performClick()
+        // On compact screens the snackbar briefly covers the bottom row.
+        val notice = rule.onAllNodesWithText(text(R.string.demo_applied))
+        rule.waitUntil(4000) { notice.fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10000) { notice.fetchSemanticsNodes().isEmpty() }
+        find(R.string.restore).performScrollTo().performClick()
         val number = decimal(100,rule.activity.resources.configuration.locales[0])
-        rule.onNode(hasText(text(R.string.neutral) + " · " + number) and hasClickAction()).performClick()
+        val neutral = hasText(text(R.string.neutral) + " · " + number) and hasClickAction()
+        rule.waitUntil(7000) { rule.onAllNodes(neutral).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(neutral).performClick()
         rule.waitUntil(4000) { app.controller.state.value.confirmed == 100 }
     }
 
@@ -195,6 +201,47 @@ class FlowsTest {
         Assert.assertEquals(custom.recent,after.prefs.recent)
         Assert.assertEquals(start.catalog,after.catalog)
         Assert.assertEquals(before.requested,app.controller.state.value.requested)
+    }
+
+    @Test fun androidDisplayReportReadsOnlySpectraForTheCurrentUser() {
+        val report = TintReport.parse("""
+            Global saturation:
+              Activated: false
+            Reduce bright colors:
+              Activated: true
+              mStrength = 30
+            App Saturation:
+              org.example.player:
+                0:
+                  mSaturationLevels: {other.app=40, app.spectra=60}
+                10:
+                  mSaturationLevels: {app.spectra=70}
+        """.trimIndent(), 0)
+        Assert.assertEquals(false,report.active)
+        Assert.assertEquals(30,report.strength)
+        Assert.assertEquals(mapOf("org.example.player" to 60),report.layers)
+    }
+
+    @Test fun screenColorsAreExplicitAndSeparateFromTheLab() {
+        Assume.assumeTrue(app.controller.state.value.connection.method == Access.DEMO)
+        val before = app.controller.state.value
+        find(R.string.screen_colors).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        find(R.string.matrix_needed).assertIsDisplayed()
+        tag("primaryFooter").assertIsNotEnabled()
+        val red = text(R.string.red) + " · "
+        rule.onNode(hasContentDescription(red,substring=true)).performScrollTo().performClick()
+        rule.onNode(hasSetTextAction()).performTextReplacement("0,60")
+        find(R.string.confirm_number).performClick()
+        find(R.string.screen_reset).performScrollTo().assertIsEnabled().performClick()
+        find(R.string.screen_reset).assertIsNotEnabled()
+        tag("secondaryFooter").performClick()
+        open("SETTINGS")
+        openLab()
+        find(R.string.screen_open).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        tag("primaryFooter").assertIsNotEnabled()
+        tag("secondaryFooter").performClick()
+        Assert.assertEquals(before.requested,app.controller.state.value.requested)
+        Assert.assertEquals(before.current,app.controller.state.value.current)
     }
 
     @Test fun labNumbersAndFullscreen() {
