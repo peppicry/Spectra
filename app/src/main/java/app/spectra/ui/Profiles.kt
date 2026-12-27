@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.spectra.R
 import app.spectra.MainModel
 import app.spectra.domain.*
+import app.spectra.lab.label
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -167,7 +168,12 @@ import kotlinx.coroutines.launch
                         include = it
                         if (it) useCurrent = true
                     }
-                    if (include) Text(s(R.string.screen_summary,*colors.levels.map { factor(it) }.toTypedArray()),
+                    if (include) Text(s(R.string.screen_summary,*colors.levels.map { factor(it) }.toTypedArray()) +
+                        colors.edits.takeUnless { it.neutral }?.let { edits ->
+                            "\n" + listOfNotNull(s(R.string.edit_color).takeIf { edits.hasColor },
+                                s(R.string.edit_light).takeIf { edits.hasLight },
+                                s(edits.effect.label).takeIf { edits.effect != Effect.NONE }).joinToString(" · ")
+                        }.orEmpty(),
                         Modifier.padding(horizontal=16.dp).padding(bottom=12.dp),
                         color = cs.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)
                 }

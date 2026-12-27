@@ -244,6 +244,38 @@ class FlowsTest {
         Assert.assertEquals(before.current,app.controller.state.value.current)
     }
 
+    @Test fun saveNewLabValuesAndLoadThemInScreenColors() {
+        val before = app.controller.state.value
+        open("SETTINGS")
+        openLab()
+        fun expand(id: Int) = find(id).performSemanticsAction(SemanticsActions.OnClick)
+        fun edit(id: Int, number: String) {
+            rule.onNode(hasContentDescription(text(id)+" · ",substring=true))
+                .performSemanticsAction(SemanticsActions.OnClick)
+            rule.onNode(hasSetTextAction()).performTextReplacement(number)
+            find(R.string.confirm_number).performSemanticsAction(SemanticsActions.OnClick)
+        }
+        expand(R.string.edit_color)
+        edit(R.string.color_temp,"-25")
+        edit(R.string.color_hue,"-60")
+        expand(R.string.edit_light)
+        edit(R.string.black_point,"12")
+        edit(R.string.extra_dim,"20")
+        expand(R.string.edit_effects)
+        find(R.string.effect_sepia).performSemanticsAction(SemanticsActions.OnClick)
+        edit(R.string.effect_amount,"70")
+        find(R.string.screen_open).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(6000) { app.repo.state.value.prefs.lab.edits.amount == 70 }
+        val saved = app.repo.state.value.prefs.lab.edits
+        Assert.assertEquals(ColorEdits(warmth=-25,hue=-60,black=12,dim=20,
+            effect=Effect.SEPIA,amount=70),saved)
+        find(R.string.screen_reset).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        find(R.string.screen_reset).assertIsNotEnabled()
+        Assert.assertEquals(saved,app.repo.state.value.prefs.lab.edits)
+        Assert.assertEquals(before.requested,app.controller.state.value.requested)
+        tag("secondaryFooter").performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     @Test fun labNumbersAndFullscreen() {
         open("SETTINGS")
         val before = app.controller.state.value

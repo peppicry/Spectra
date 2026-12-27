@@ -1,23 +1,23 @@
 package app.spectra.domain
 
 import app.spectra.lab.identity
-import app.spectra.lab.transform
 import kotlin.math.*
 
 /** A profile with no tuning leaves the current display transform alone. */
-data class Tuning(val levels: List<Int> = List(4) { 100 }, val mix: List<Float> = identity) {
+data class Tuning(val levels: List<Int> = List(4) { 100 }, val mix: List<Float> = identity,
+                  val edits: ColorEdits = ColorEdits()) {
     init {
         require(levels.size == 4 && levels.all { it in 0..200 })
         require(mix.size == 9 && mix.all { it in -2f..2f })
     }
-    val neutral get() = levels.all { it == 100 } && mix == identity
+    val neutral get() = levels.all { it == 100 } && mix == identity && edits.neutral
     fun lab() = LabSettings(levels, mix != identity, mix.map {
         java.math.BigDecimal(it.toString()).stripTrailingZeros().toPlainString().let { numeric ->
             if (numeric.length <= 6) numeric else numeric.replaceFirst("0.",".")
         }
-    })
+    },edits=edits)
     fun affine(gain: Float): List<Float> {
-        val matrix = transform(levels.first()/100f, levels.drop(1).map { it/100f }, mix)
+        val matrix = edits.matrix(levels,mix)
         return List(16) {
             when {
                 it == 15 -> 1f
@@ -31,6 +31,7 @@ data class Tuning(val levels: List<Int> = List(4) { 100 }, val mix: List<Float> 
     // Reject transformations that would make the confirmation dialog illegible.
     fun readable(): Boolean {
         val a = affine(1f)
+        if (a.any { !it.isFinite() || it !in -8f..8f }) return false
         fun gray(v: Float) = (0..2).sumOf { r ->
             val start = 4*r
             val out = ((a[start]+a[start+1]+a[start+2])*v+a[start+3]).coerceIn(0f,1f)
@@ -39,35 +40,45 @@ data class Tuning(val levels: List<Int> = List(4) { 100 }, val mix: List<Float> 
         return abs(gray(1f)-gray(0f)) >= .12
     }
 }
-fun LabSettings.asTuning() = Tuning(levels, if (matrix) cells.map { requireNotNull(LabSettings.coefficient(it)) } else identity)
+fun LabSettings.asTuning() = Tuning(levels, if (matrix) cells.map { requireNotNull(LabSettings.coefficient(it)) } else identity, edits)
 
 data class DisplayBase(val saturation: Int, val dim: Float) {
     init { require(saturation in 0..200 && dim > 0f && dim <= 1f) }
 }
 
 /** Only an owned, verified matrix can be interpreted as anything other than pure saturation. */
-data class Composition(val base: DisplayBase, val tuning: Tuning = Tuning(), val percent: Int = 100) {
-    init { require(percent in 0..100 && (tuning.neutral || percent == 100)) }
+data class Composition(val base: DisplayBase, val tuning: Tuning = Tuning(), val percent: Int = 100,
+                       val androidInversion: Boolean = false) {
+    init { require(percent in 0..100 && (tuning.neutral || (percent == 100 && !androidInversion))) }
     val factor get() = (base.saturation * percent / 100f).roundToInt()
     val modified get() = !tuning.neutral || percent != 100
     fun expected(): List<Float> {
         val p = percent / 100f
         val s = base.saturation / 100f
-        val display = tuning.affine(base.dim)
+        // Android inverts luminance and keeps chroma. The Negative preset inverts RGB.
+        val display = if (androidInversion) listOf(.402f,-1.174f,-.228f,1f,
+            -.598f,-.174f,-.228f,1f, -.599f,-1.175f,.772f,1f, 0f,0f,0f,1f)
+            .mapIndexed { i,v -> if (i<12) v*base.dim else v } else tuning.affine(base.dim)
         // The native shell tint and SurfaceFlinger use different red luminance weights.
         val tint = floatArrayOf(.231f,.715f,.072f)
         val weights = floatArrayOf(.213f,.715f,.072f)
-        return List(16) { index ->
+        val combined = List(16) { index ->
             val r = index/4
             val c = index%4
             if (r == 3 || c == 3) display[index] else {
                 var out = 0f
                 for (k in 0..2) {
-                    val left = if (percent == 100) display[4*r+k] else
-                        base.dim * ((if (r == k) p else 0f) + (1f-p)*tint[k])
-                    out += left * ((if (k == c) s else 0f) + (1f-s)*weights[c])
+                    out += display[4*r+k] * ((if (k == c) s else 0f) + (1f-s)*weights[c])
                 }
                 out
+            }
+        }
+        if (percent == 100) return combined
+        return List(16) { i ->
+            if (i >= 12) combined[i] else {
+                val col = i%4
+                val y = tint[0]*combined[col]+tint[1]*combined[4+col]+tint[2]*combined[8+col]
+                p*combined[i]+(1f-p)*y
             }
         }
     }

@@ -160,7 +160,7 @@ class DisplayController(
                                 expectedColors: Tuning? = null): Boolean {
         val old = state.value
         val link = old.connection
-        if (!link.usable || generation.get() != epoch || trialOrigin != null) return false
+        if (!link.usable || generation.get() != epoch || trialOrigin != null || journal?.pendingNative != null) return false
         changes.update { it.copy(applying = true, requested = value, issue = Problem.NONE) }
         try {
             val before = if (link.local) Reading(old.current, Problem.NONE) else transport.read()
@@ -260,6 +260,11 @@ class DisplayController(
 
     suspend fun setLayer(pkg: String, percent: Int) = colorAction { it.setLayer(pkg,percent) }
 
+    suspend fun previewNative(settings: NativeColors): Boolean {
+        stopRealtime()
+        return colorAction { surface -> beginTrial(surface.previewNative(settings)) }
+    }
+
     suspend fun preview(tuning: Tuning): Boolean {
         stopRealtime()
         return colorAction { surface ->
@@ -280,24 +285,34 @@ class DisplayController(
                 throw e
             }
             trialOrigin = origin
-            changes.update { it.copy(connection = it.connection.observed(read).copy(write=Write.VERIFIED),
-                active = null, trialSeconds = 12) }
-            countdown?.cancel()
-            countdown = scope.launch {
-                for (n in 11 downTo 1) {
-                    delay(1000)
-                    changes.update { it.copy(trialSeconds = n) }
-                }
+            beginTrial(read)
+        }
+    }
+
+    private fun beginTrial(read: Reading) {
+        changes.update { it.copy(connection = it.connection.observed(read).copy(write=Write.VERIFIED),
+            active = null, trialSeconds = 12) }
+        countdown?.cancel()
+        countdown = scope.launch {
+            for (n in 11 downTo 1) {
                 delay(1000)
-                endTrial(false)
+                changes.update { it.copy(trialSeconds = n) }
             }
+            delay(1000)
+            endTrial(false)
         }
     }
 
     suspend fun endTrial(keep: Boolean): Boolean = colorAction { surface ->
-        val origin = trialOrigin ?: return@colorAction
+        val origin = trialOrigin
+        if (origin == null && journal?.pendingNative == null) return@colorAction
         val applied = state.value.colors.tuning
         try {
+            if (origin == null) {
+                val read = surface.endNative(keep)
+                changes.update { it.copy(connection=it.connection.observed(read)) }
+                return@colorAction
+            }
             val read = surface.read()
             if (read.value == null || surface.status.tuning != applied) throw ColorFailure(Problem.EXTERNAL)
             if (keep) journal!!.approve(applied) else surface.setTuning(origin)

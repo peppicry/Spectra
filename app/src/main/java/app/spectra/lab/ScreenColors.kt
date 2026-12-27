@@ -25,19 +25,26 @@ import kotlinx.coroutines.launch
 @Composable
 fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: () -> Unit) {
     val display by model.display.collectAsStateWithLifecycle()
+    display.colors.native?.let {
+        if (!fromLab) {
+            AndroidFilters(model,display,it,close)
+            return
+        }
+    }
     val current = display.colors.tuning
     val initial = remember { if (fromLab) model.screenDraft ?: records.prefs.lab else current.lab() }
     var levels by rememberSaveable { mutableStateOf(initial.levels) }
     var cells by rememberSaveable { mutableStateOf(initial.cells) }
     var custom by rememberSaveable { mutableStateOf(initial.matrix) }
+    var edits by rememberSaveable { mutableStateOf(initial.edits) }
     var reset by remember { mutableIntStateOf(0) }
     var live by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var profiles by remember { mutableStateOf(false) }
     val coefficient = remember(cells) { cells.map(LabSettings::coefficient) }
-    val draft = remember(levels,coefficient,custom) {
+    val draft = remember(levels,coefficient,custom,edits) {
         if (custom && coefficient.any { it == null }) null
-        else Tuning(levels,if (custom) coefficient.filterNotNull() else identity)
+        else Tuning(levels,if (custom) coefficient.filterNotNull() else identity,edits)
     }
     val canWrite = display.connection.usable && display.colors.matrix
     val active = display.trialSeconds > 0
@@ -51,6 +58,7 @@ fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: ()
         levels = lab.levels
         cells = lab.cells
         custom = lab.matrix
+        edits = lab.edits
         reset++
         revision++
     }
@@ -81,13 +89,15 @@ fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: ()
                 val saturation = display.current ?: 100
                 // Once the display has a transform, applying the local filter too would double it.
                 val simulated = remember(current,draft) {
-                    if (current.neutral && draft != null) ColorMatrix(transform(draft.levels[0]/100f,
-                        draft.levels.drop(1).map { it/100f },draft.mix)) else null
+                    if (current.neutral && draft != null) ColorMatrix(edits.matrix(draft.levels,draft.mix)) else null
                 }
                 Preview(saturation,saturation,Modifier.heightIn(max=160.dp),extra=simulated,compact=true)
+                if (!current.neutral && pending) Text(s(R.string.active_preview),
+                    color=cs.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
                 if (canWrite) Toggle(R.string.live,live) { live=it }
                 ColorFields(levels,cells,custom,coefficient,reset,
                     { levels=it;revision++ },{ cells=it;revision++ },{ custom=it;revision++ })
+                MoreColors(edits) { edits=it; revision++ }
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ load(records.prefs.lab) }) {
                         Glyph(R.drawable.ic_science,modifier=Modifier.size(18.dp))

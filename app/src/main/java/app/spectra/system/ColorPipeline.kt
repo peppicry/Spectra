@@ -9,6 +9,8 @@ sealed class ColorRequest(private vararg val tokens: String) {
     object Report : ColorRequest("/system/bin/dumpsys","color_display")
     object Help : ColorRequest("/system/bin/cmd","color_display","help")
     object Mode : ColorRequest("/system/bin/getprop","persist.sys.sf.native_mode")
+    class Setting(user: Int, key: DisplaySetting, write: Boolean = false, value: Int? = null) :
+        ColorRequest(*key.arguments(user,write,value))
     class Coefficients(linear: Boolean) : ColorRequest("/system/bin/cmd","overlay","lookup","android",
         "android:array/config_reduceBrightColorsCoefficients" + if (linear) "" else "Nonlinear")
     class Relative(percent: Int) : ColorRequest("/system/bin/cmd","color_display","set-saturation",percent.toString()) {
@@ -44,7 +46,8 @@ data class ColorStatus(
     val shellMax: Int? = null,
     val percent: Int = 100,
     val perApp: Boolean = false,
-    val layers: Map<String,Int> = emptyMap()
+    val layers: Map<String,Int> = emptyMap(),
+    val native: NativeColors? = null
 ) {
     fun snap(value: Int) = shellMax?.let { RelativeSaturation.snap(value,it) } ?: value
     fun step(value: Int, direction: Int) = shellMax?.let { RelativeSaturation.step(value,it,direction) }
@@ -52,6 +55,9 @@ data class ColorStatus(
 }
 
 interface ColorStore {
+    var pendingNative: NativeTrial?
+        get() = null
+        set(value) { require(value == null) }
     var owned: Composition?
     var trialBase: Tuning?
     fun approved(tuning: Tuning): Boolean
@@ -74,6 +80,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     private var relativeAvailable = false
     private var layersAvailable = false
     private var current: Composition? = null
+    private var native: NativeColors? = null
     private var cachedCoefficients: Pair<Boolean,List<Float>>? = null
 
     private suspend fun report() = safely {
@@ -93,6 +100,10 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         val link = device.probe()
         if (!link.online) return link
         shell = link.uid == 2000
+        if (shell) native = safely { nativeState() }
+        if (shell && journal.pendingNative != null && native != null) {
+            safely { endNative(false) }
+        }
         val help = safely { port.query(ColorRequest.Help) }.orEmpty()
         relativeAvailable = help.contains("set-saturation ")
         layersAvailable = help.contains("set-layer-saturation ")
@@ -104,14 +115,15 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         current = config
         status = ColorStatus(
             tuning = config?.tuning ?: Tuning(),
-            matrix = !shell && config != null && config.percent == 100,
+            matrix = !shell && config != null && config.percent == 100 && !config.androidInversion,
             relative = shell || config?.percent?.let { it < 100 } == true,
             shellMax = config?.base?.saturation?.takeIf {
                 (shell || config.percent < 100) && relativeAvailable && config.tuning.neutral
             },
             percent = config?.percent ?: 100,
             perApp = layersAvailable && info != null,
-            layers = info?.layers.orEmpty()
+            layers = info?.layers.orEmpty(),
+            native = native?.takeIf { shell && config?.tuning?.neutral == true && info?.strength != null }
         )
     }
 
@@ -119,13 +131,20 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         val raw = MatrixReader.raw(text)
         val saved = journal.owned
         if (saved != null && saved.matches(raw) && gain == saved.base.dim &&
-            info?.active == (saved.percent < 100)) {
+            info?.active == (saved.percent < 100) && (!saved.androidInversion || native?.inverted == true)) {
             update(saved,info)
             return Reading(saved.factor,Problem.NONE)
         }
         val simple = MatrixReader.read(text)
-        val clean = if (gain != null && info?.active == false && simple.value != null)
-            Composition(DisplayBase(simple.value,gain)).takeIf { it.matches(raw) } else null
+        val clean = when {
+            gain == null || info?.active != false || raw == null -> null
+            native?.inverted == true -> current?.takeIf { it.androidInversion && it.percent == 100 &&
+                it.base.dim == gain && it.matches(raw) } ?: (0..200).asSequence().map {
+                Composition(DisplayBase(it,gain),androidInversion=true)
+            }.filter { it.matches(raw) }.singleOrNull()
+            simple.value != null -> Composition(DisplayBase(simple.value,gain)).takeIf { it.matches(raw) }
+            else -> null
+        }
         // Never reconstruct the OS matrix by copying the composite readback.
         if (saved != null && clean != null && !saved.matches(raw)) {
             journal.owned = null
@@ -135,7 +154,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         if (clean == null && (info?.active == true || saved != null || shell)) {
             return Reading(problem = Problem.FILTER)
         }
-        return simple
+        return if (clean != null) Reading(clean.factor,Problem.NONE) else simple
     }
 
     override suspend fun read(): Reading {
@@ -146,11 +165,96 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     }
 
     private suspend fun verify(target: Composition): Boolean {
-        repeat(10) { i ->
-            delay(if (i == 0) 85 else 110)
+        // Android can animate a native saturation change for several seconds.
+        repeat(if (shell || status.relative) 20 else 10) { i ->
+            delay(if (i == 0) 85 else if (i < 6) 110 else 220)
             if (target.matches(MatrixReader.raw(port.query(ColorRequest.Screen)))) return true
         }
         return false
+    }
+
+    private suspend fun setting(key: DisplaySetting): Int? {
+        val raw = port.query(ColorRequest.Setting(user,key)).trim()
+        if (raw == "null") return null
+        return raw.toIntOrNull()?.takeIf { it in 0..key.max } ?: throw ColorFailure(Problem.UNREADABLE)
+    }
+
+    private suspend fun nativeState() = NativeColors(setting(DisplaySetting.DIM),
+        setting(DisplaySetting.LEVEL),setting(DisplaySetting.INVERSION),
+        safely { setting(DisplaySetting.VIVIDNESS) }, safely { setting(DisplaySetting.ADAPTIVE) },
+        safely { setting(DisplaySetting.COMFORT) })
+
+    private suspend fun changeSettings(from: NativeColors, to: NativeColors, restoring: Boolean = false) {
+        // Set intensity before enabling. Disable before restoring a stored intensity.
+        val order = DisplaySetting.entries.sortedBy { if (to.enabled && it == DisplaySetting.LEVEL) -1 else it.ordinal }
+        for (key in order) {
+            if (from[key] == to[key]) continue
+            if (key.panel && (from[key] == null || to[key] == null)) throw ColorFailure(Problem.DENIED)
+            val actual = setting(key)
+            if (actual == to[key]) continue
+            if (actual != from[key]) {
+                if (restoring) continue
+                throw ColorFailure(Problem.EXTERNAL)
+            }
+            port.query(ColorRequest.Setting(user,key,true,to[key]))
+        }
+    }
+
+    private suspend fun verifyNative(target: NativeColors, reference: Composition): Reading {
+        val found = nativeState()
+        native = found
+        if (found != target) throw ColorFailure(Problem.MISMATCH)
+        repeat(5) {
+            delay(if (it == 0) 180 else 360)
+            val info = report()
+            val gain = dim(info)
+            if (gain != null && info?.active == (reference.percent < 100) &&
+                (info.strength != -1) == target.enabled) {
+                val next = reference.copy(base=reference.base.copy(dim=gain),androidInversion=target.inverted)
+                if (next.matches(MatrixReader.raw(port.query(ColorRequest.Screen)))) {
+                    journal.owned = next.takeIf { it.modified }
+                    update(next,info)
+                    return Reading(next.factor,Problem.NONE)
+                }
+            }
+        }
+        throw ColorFailure(Problem.MISMATCH)
+    }
+
+    suspend fun previewNative(target: NativeColors): Reading {
+        val before = status.native ?: throw ColorFailure(Problem.DENIED)
+        val reference = current ?: throw ColorFailure(Problem.FILTER)
+        if (!shell || journal.pendingNative != null || before == target ||
+            DisplaySetting.entries.any { it.panel && (target[it] == null) != (before[it] == null) } ||
+            nativeState() != before || !reference.matches(MatrixReader.raw(port.query(ColorRequest.Screen))))
+            throw ColorFailure(Problem.EXTERNAL)
+        journal.pendingNative = NativeTrial(before,target,reference)
+        try {
+            changeSettings(before,target)
+            return verifyNative(target,reference)
+        } catch (e: Exception) {
+            safely { endNative(false) }
+            throw e
+        }
+    }
+
+    suspend fun endNative(keep: Boolean): Reading {
+        val trial = journal.pendingNative ?: throw ColorFailure(Problem.EXTERNAL)
+        if (!shell) throw ColorFailure(Problem.DENIED)
+        val currentKeys = nativeState()
+        val conflict = DisplaySetting.entries.any {
+            currentKeys[it] != trial.test[it] && currentKeys[it] != trial.previous[it]
+        }
+        if (!keep || conflict) changeSettings(trial.test,trial.previous,restoring=true)
+        if (conflict) {
+            // Preserve a setting edited elsewhere. Roll back the other fields from this trial.
+            native = nativeState()
+            journal.pendingNative = null
+            throw ColorFailure(Problem.EXTERNAL)
+        }
+        val verified = verifyNative(if (keep) trial.test else trial.previous,trial.base)
+        journal.pendingNative = null
+        return verified
     }
 
     suspend fun setLayer(pkg: String, percent: Int) {

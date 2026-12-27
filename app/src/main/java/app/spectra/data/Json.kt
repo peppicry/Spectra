@@ -41,6 +41,7 @@ object Json {
             put("cells", JSONArray(p.lab.cells))
             put("transition", p.lab.transition)
             put("image", p.lab.image)
+            if (!p.lab.edits.neutral) put("edits", edits(p.lab.edits))
         })
     }.toString()
 
@@ -76,24 +77,49 @@ object Json {
         val cells = getJSONArray("cells")
         require(levels.length() == 4 && cells.length() == 9)
         LabSettings(List(4) { levels.get(it) as Int }, bool("matrix"),
-            List(9) { cells.get(it) as String }, ref("transition"), integer("image", 0..6))
+            List(9) { cells.get(it) as String }, ref("transition"), integer("image", 0..6), readEdits(obj))
     }
 
-    fun tuning(t: Tuning) = JSONObject().put("levels", JSONArray(t.levels)).put("mix", JSONArray(t.mix))
+    private fun edits(e: ColorEdits) = JSONObject().apply {
+        put("warmth",e.warmth)
+        put("tint",e.tint)
+        put("hue",e.hue)
+        put("blue",e.blue)
+        put("brightness",e.brightness)
+        put("black",e.black)
+        put("white",e.white)
+        put("dim",e.dim)
+        put("effect",e.effect.name)
+        put("amount",e.amount)
+    }
+
+    private fun readEdits(obj: JSONObject): ColorEdits {
+        if (!obj.has("edits")) return ColorEdits()
+        return with(obj.getJSONObject("edits")) {
+            ColorEdits(integer("warmth",-100..100),integer("tint",-100..100),integer("hue",-180..180),
+                integer("blue",0..100),integer("brightness",-100..100),integer("black",-100..100),
+                integer("white",-100..100),integer("dim",0..80),Effect.valueOf(text("effect")),integer("amount",0..100))
+        }
+    }
+
+    fun tuning(t: Tuning) = JSONObject().put("levels", JSONArray(t.levels)).put("mix", JSONArray(t.mix)).apply {
+        if (!t.edits.neutral) put("edits", edits(t.edits))
+    }
     fun tuning(obj: JSONObject): Tuning {
         val levels = obj.getJSONArray("levels")
         val mix = obj.getJSONArray("mix")
         require(levels.length() == 4 && mix.length() == 9)
-        val t = Tuning(List(4) { levels.get(it) as Int }, List(9) { (mix.get(it) as Number).toFloat() })
+        val t = Tuning(List(4) { levels.get(it) as Int }, List(9) { (mix.get(it) as Number).toFloat() }, readEdits(obj))
         t.lab() // Ensure each coefficient can be edited in the existing Lab fields.
         return t
     }
 
     fun composition(c: Composition): String = tuning(c.tuning).put("base",c.base.saturation)
-        .put("dim",c.base.dim.toDouble()).put("percent",c.percent).toString()
+        .put("dim",c.base.dim.toDouble()).put("percent",c.percent)
+        .put("androidInversion",c.androidInversion).toString()
     fun composition(text: String): Composition = with(JSONObject(text)) {
         Composition(DisplayBase(integer("base",0..200),getDouble("dim").toFloat()),tuning(this),
-            integer("percent",0..100))
+            integer("percent",0..100),optBoolean("androidInversion",false))
     }
 
     fun encode(c: Catalog) = JSONObject().apply {

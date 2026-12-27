@@ -138,7 +138,11 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
         FilledTonalButton(colors,Modifier.fillMaxWidth().heightIn(min=48.dp)) {
             Glyph(R.drawable.ic_tune,modifier=Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text(s(if (state.colors.tuning.neutral) R.string.screen_colors else R.string.screen_on))
+            Text(s(when {
+                state.colors.native != null -> R.string.android_filters
+                state.colors.tuning.neutral -> R.string.screen_colors
+                else -> R.string.screen_on
+            }))
         }
         if (favorites.isNotEmpty()) {
             Text(s(R.string.favorites), Modifier.padding(start = 4.dp),style = MaterialTheme.typography.titleMedium)

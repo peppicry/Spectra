@@ -1,0 +1,120 @@
+package app.spectra.lab
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import app.spectra.R
+import app.spectra.domain.*
+import app.spectra.ui.*
+import kotlin.math.*
+
+internal val Effect.label: Int get() = when (this) {
+    Effect.NONE -> R.string.effect_none
+    Effect.GRAY -> R.string.effect_gray
+    Effect.SEPIA -> R.string.effect_sepia
+    Effect.NEGATIVE -> R.string.effect_negative
+    Effect.CINEMA -> R.string.effect_cinema
+    Effect.FADE -> R.string.effect_fade
+}
+
+@Composable
+internal fun MoreColors(e: ColorEdits, change: (ColorEdits) -> Unit) {
+    var open by rememberSaveable { mutableIntStateOf(0) }
+    val pulse = feedback()
+    fun expand(index: Int) { pulse(); open = if (index == open) 0 else index }
+    val colors = listOf(e.warmth,e.tint,e.hue,e.blue).count { it != 0 }
+    val light = listOf(e.brightness,e.black,e.white,e.dim).count { it != 0 }
+    Group(R.string.edit_color, if (colors == 0) s(R.string.color_hint) else s(R.string.adjusted_count,colors),
+        e.hasColor, open == 1, { expand(1) }) {
+        Adjustment(R.string.color_temp,e.warmth,Scale.ADJUST) { change(e.copy(warmth=it)) }
+        Adjustment(R.string.color_tint,e.tint,Scale.ADJUST) { change(e.copy(tint=it)) }
+        Adjustment(R.string.color_hue,e.hue,Scale.ROTATE) { change(e.copy(hue=it)) }
+        Adjustment(R.string.blue_filter,e.blue,Scale.REDUCE) { change(e.copy(blue=it)) }
+        ResetSection(e.hasColor) { change(e.copy(warmth=0,tint=0,hue=0,blue=0)) }
+    }
+    Group(R.string.edit_light, if (light == 0) s(R.string.light_hint) else s(R.string.adjusted_count,light),
+        e.hasLight, open == 2, { expand(2) }) {
+        Adjustment(R.string.digital_brightness,e.brightness,Scale.ADJUST) { change(e.copy(brightness=it)) }
+        Adjustment(R.string.black_point,e.black,Scale.ADJUST) { change(e.copy(black=it)) }
+        Adjustment(R.string.white_point,e.white,Scale.ADJUST) { change(e.copy(white=it)) }
+        Adjustment(R.string.extra_dim,e.dim,Scale.DIM) { change(e.copy(dim=it)) }
+        ResetSection(e.hasLight) { change(e.copy(brightness=0,black=0,white=0,dim=0)) }
+    }
+    Group(R.string.edit_effects, s(e.effect.label),e.effect != Effect.NONE,open == 3,{expand(3)}) {
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Effect.entries.forEach { effect ->
+                val selected = e.effect == effect
+                FilterChip(selected,{ if (!selected) { pulse();change(e.copy(effect=effect,amount=100)) } },
+                    label = { Text(s(effect.label)) }, leadingIcon = if (selected) ({
+                        Glyph(R.drawable.ic_check,modifier=Modifier.size(18.dp))
+                    }) else null)
+            }
+        }
+        if (e.blendable) Adjustment(R.string.effect_amount,e.amount,Scale.RELATIVE) {
+            change(e.copy(amount=it))
+        }
+    }
+}
+
+@Composable
+private fun Group(title: Int, detail: String, changed: Boolean, expanded: Boolean, toggle: () -> Unit,
+                  content: @Composable ColumnScope.() -> Unit) {
+    val state = s(if (expanded) R.string.section_open else R.string.section_closed)
+    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable(role=Role.Button,onClick=toggle)
+        .semantics { stateDescription=state }.padding(vertical=8.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(s(title),style=MaterialTheme.typography.titleMedium)
+            Text(detail,style=MaterialTheme.typography.bodySmall,color=if (changed) cs.primary else cs.onSurfaceVariant)
+        }
+        Glyph(R.drawable.ic_expand_more,tint=if (expanded) cs.primary else cs.onSurfaceVariant,
+            modifier=Modifier.rotate(if (expanded) 180f else 0f))
+    }
+    Reveal(expanded,content)
+}
+
+@Composable
+private fun ResetSection(enabled: Boolean, reset: () -> Unit) {
+    TextButton(reset,Modifier.fillMaxWidth(),enabled=enabled) {
+        Glyph(R.drawable.ic_restart_alt,modifier=Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(s(R.string.reset_section))
+    }
+}
+
+@Composable
+internal fun Adjustment(title: Int, n: Int, scale: Scale, change: (Int) -> Unit) {
+    val span = scale.max - scale.min
+    val position = (n - scale.min).toFloat()/span
+    val accent = cs.primary
+    val stops = remember(title,accent) {
+        val gray = Color(0xff939393)
+        when (title) {
+            R.string.color_temp -> listOf(Color(0xff619bff),Color.White,Color(0xffffb05b))
+            R.string.color_tint -> listOf(Color(0xff44d988),Color.White,Color(0xffff73db))
+            R.string.color_hue -> listOf(3,4,5,0,1,2,3).map { rgb(Hsl.spectrum[it]) }
+            R.string.blue_filter -> listOf(Color(0xff448aff),Color(0xffffef9c))
+            R.string.extra_dim -> listOf(Color.White,Color(0xff262626))
+            R.string.black_point -> listOf(Color.Black,Color(0xff313131),gray)
+            R.string.white_point -> listOf(gray,Color(0xffd5d5d5),Color.White)
+            R.string.digital_brightness -> listOf(Color.Black,gray,Color.White)
+            else -> listOf(gray,accent)
+        }
+    }
+    val brush = remember(stops) { Brush.horizontalGradient(stops) }
+    val point = position*(stops.size-1)
+    val index = point.toInt().coerceIn(0,stops.lastIndex-1)
+    val knob = lerp(stops[index],stops[index+1],point-index)
+    ColorAxis(title,scale,position,brush,knob) { fraction ->
+        val v = (fraction*span).roundToInt()+scale.min
+        if (v != n) change(v)
+    }
+}

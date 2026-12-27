@@ -1,5 +1,7 @@
 # How Spectra adjusts display colors
 
+See the [display controls guide](display-controls.md) for the 0.4.0 filters, the two types of inversion and the limits of each connection.
+
 ## Reading the display
 
 Android’s [SurfaceFlinger](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/android17-release/services/surfaceflinger/SurfaceFlinger.cpp) combines color transforms before the image reaches the display. Spectra looks for a single 4 × 4 matrix in the compositor output. It keeps only the matrix lines.
@@ -22,7 +24,7 @@ The [per-app controller](https://android.googlesource.com/platform/frameworks/ba
 
 Some phones offer more vivid colors through a preset. Android’s [Boosted mode](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/master/services/core/java/com/android/server/display/color/DisplayTransformManager.java#272) has a fixed factor of 1.10 in AOSP. [Wide gamut](https://developer.android.com/training/wide-color-gamut/index.html) changes the color space available to an activity. The [preferred display mode](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/android14-gsi/services/core/java/com/android/server/display/DisplayManagerShellCommand.java) selects resolution and refresh rate. None of these supplies a continuous saturation slider for the display.
 
-### Contrast and RGB
+### Screen colors
 
 The [color pipeline](../app/src/main/java/app/spectra/system/ColorPipeline.kt) checks a single readable display, current color filters, and the actual Extra dim coefficients before applying an affine matrix. The [calculation](../app/src/main/java/app/spectra/domain/DisplayColor.kt) uses the same mid-gray pivot as the Lab. The offset is normalized for the compositor. With a uniform dimming matrix D, a user transform L and a separate saturation matrix S, Spectra sends D × L and checks D × L × S. Sending the entire readback would apply saturation twice.
 
@@ -48,7 +50,7 @@ When leaving an app, Spectra checks whether the current value still matches what
 
 The [color picker](../app/src/main/java/app/spectra/ui/ColorPicker.kt) uses HSL for the wheel and all three sliders. It keeps the floating-point selection alongside the RGB value so repeated edits don’t accumulate rounding errors. Grays retain the previous hue. The HEX swatch shows the chosen RGB value even when the theme needs a lighter or darker tone for text.
 
-The [Lab](../app/src/main/java/app/spectra/lab/Laboratory.kt) builds a color matrix for the preview. Tap **Close** to save the four levels, matrix, photo and transition profile on your device. Swiping the sheet away discards your edits. Changing the theme or Lab settings doesn’t send a saturation command to the display.
+The [Lab](../app/src/main/java/app/spectra/lab/Laboratory.kt) and the screen editor share the same [color calculations](../app/src/main/java/app/spectra/domain/ColorEdits.kt). Tap **Close** to save your Lab adjustments, filter, photo and transition profile on your device. Swiping the sheet away discards your edits. Changing the theme or Lab settings doesn’t send a saturation command to the display.
 
 ## Publishing an update
 

@@ -13,6 +13,7 @@ class ColorPipelineTest {
     private val base = DisplayBase(120,.8680144f)
     private val red = Tuning(listOf(100,60,100,100))
     private class Journal : ColorStore {
+        override var pendingNative: NativeTrial? = null
         override var owned: Composition? = null
         override var trialBase: Tuning? = null
         val confirmed = mutableSetOf<Tuning>()
@@ -27,6 +28,7 @@ class ColorPipelineTest {
         var direct = 0
         var shell = 0
         var ignored = false
+        var native = NativeColors(1,9,null)
         override suspend fun probe() = Connection(if (uid==2000) Access.SHIZUKU else Access.SYSTEM,uid,true)
         override suspend fun read() = MatrixReader.read(query(ColorRequest.Screen))
         override suspend fun send(value: Int) {
@@ -47,9 +49,32 @@ class ColorPipelineTest {
             ColorRequest.Help -> "set-saturation LEVEL\nset-layer-saturation LEVEL CALLER_PACKAGE TARGET_PACKAGE"
             ColorRequest.Mode -> "0"
             is ColorRequest.Coefficients -> "-0.4429953456\n-0.2434077725\n0.9809063061"
+            is ColorRequest.Setting -> {
+                val args=request.args
+                val key=DisplaySetting.entries.single { it.key == args[5] }
+                if (args[3] == "get") native[key]?.toString() ?: "null" else {
+                    val n=args.getOrNull(6)?.toInt()
+                    native=when(key) {
+                        DisplaySetting.LEVEL -> native.copy(level=n)
+                        DisplaySetting.DIM -> native.copy(dim=n)
+                        DisplaySetting.INVERSION -> native.copy(inversion=n)
+                        DisplaySetting.VIVIDNESS -> native.copy(vivid=n)
+                        DisplaySetting.ADAPTIVE -> native.copy(adaptive=n)
+                        DisplaySetting.COMFORT -> native.copy(comfort=n)
+                    }
+                    val dim=when {
+                        !native.enabled -> 1f
+                        native.level == 16 -> dimFactor(35,listOf(-.4429953456f,-.2434077725f,.9809063061f))!!
+                        else -> base.dim
+                    }
+                    config=config.copy(base=config.base.copy(dim=dim),androidInversion=native.inverted)
+                    ""
+                }
+            }
             ColorRequest.Report -> "Global saturation:\n    Activated: "+(config.percent<100)+
                 "\nApp Saturation:\n    my.target:\n        0:\n            mSaturationLevels: {"+
-                (if (app==100) "" else "app.spectra="+app)+"}\nReduce bright colors:\n    Activated: true\n    mStrength = 30\n"
+                (if (app==100) "" else "app.spectra="+app)+"}\nReduce bright colors:\n    Activated: "+native.enabled+
+                "\n    mStrength = "+(if (native.level==16) 35 else 30)+"\n"
             is ColorRequest.Relative -> {
                 shell++
                 config=config.copy(percent=request.args.last().toInt())
@@ -149,6 +174,74 @@ class ColorPipelineTest {
         assertTrue(ctrl.apply(120))
         assertNull(journal.owned)
         assertEquals(0,port.matrices)
+    }
+
+    @Test fun nativeFiltersRestoreRawSettingsAndPreserveShellSaturation() = runTest {
+        val port = Port(2000)
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SHIZUKU)
+        val original = NativeColors(1,9,null)
+        val test = NativeColors(1,16,1)
+        assertEquals(original,ctrl.state.value.colors.native)
+        assertTrue(ctrl.apply(96))
+        assertTrue(ctrl.previewNative(test))
+        assertEquals(test,port.native)
+        assertEquals(80,port.config.percent)
+        assertTrue(port.config.androidInversion)
+        assertFalse(ctrl.apply(120))
+        advanceTimeBy(13000)
+        assertEquals(original,port.native)
+        assertEquals(Composition(base,percent=80),port.config)
+        assertNull(journal.pendingNative)
+        assertTrue(ctrl.previewNative(test))
+        assertTrue(ctrl.endTrial(true))
+        ctrl.connect(Access.AUTO)
+        assertEquals(test,ctrl.state.value.colors.native)
+        assertEquals(96,ctrl.state.value.identified)
+        assertTrue(ctrl.apply(120))
+        ctrl.connect(Access.AUTO)
+        assertEquals(120,ctrl.state.value.identified)
+        assertTrue(ctrl.previewNative(original))
+        assertTrue(ctrl.endTrial(true))
+        assertEquals(Composition(base),port.config)
+        assertEquals(0,port.matrices)
+    }
+
+    @Test fun panelSettingsRequireAnExistingKeyAndRestoreOnTimeout() = runTest {
+        val port = Port(2000)
+        val ctrl = DisplayController(backgroundScope,{},{},Journal()){port}
+        ctrl.connect(Access.AUTO)
+        assertFalse(ctrl.previewNative(port.native.copy(vivid=2)))
+        val original=NativeColors(1,9,null,1,0,0)
+        port.native=original
+        ctrl.connect(Access.AUTO)
+        val proposed=original.copy(vivid=2,adaptive=1,comfort=1)
+        assertTrue(ctrl.previewNative(proposed))
+        assertEquals(proposed,port.native)
+        advanceTimeBy(13000)
+        assertEquals(original,port.native)
+        assertEquals("system",DisplaySetting.VIVIDNESS.arguments(0,true,1)[4])
+        assertTrue(runCatching { DisplaySetting.ADAPTIVE.arguments(0,true,null) }.isFailure)
+    }
+
+    @Test fun interruptedNativeTrialAndExternalChanges() = runTest {
+        val port = Port(2000)
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.AUTO)
+        val before = port.native
+        assertTrue(ctrl.previewNative(before.copy(dim=0)))
+        ctrl.disconnect()
+        ctrl.connect(Access.AUTO)
+        assertEquals(before,port.native)
+        assertNull(journal.pendingNative)
+        assertTrue(ctrl.previewNative(before.copy(level=16,inversion=1)))
+        port.native=port.native.copy(level=50)
+        assertFalse(ctrl.endTrial(false))
+        assertEquals(50,port.native.level)
+        assertNull(port.native.inversion)
+        assertEquals(Problem.EXTERNAL,ctrl.state.value.issue)
     }
 
     @Test fun timeoutConfirmationRestartAndIndependentSaturation() = runTest {

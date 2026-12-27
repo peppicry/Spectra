@@ -33,14 +33,14 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
     var values by rememberSaveable { mutableStateOf(initial.levels) }
     var cells by rememberSaveable { mutableStateOf(initial.cells) }
     var custom by rememberSaveable { mutableStateOf(initial.matrix) }
+    var edits by rememberSaveable { mutableStateOf(initial.edits) }
     var image by rememberSaveable { mutableIntStateOf(initial.image) }
     var selected by rememberSaveable { mutableStateOf(initial.transition) }
     val profile = catalog.find(selected) ?: catalog.profiles.firstOrNull()
     val coefficient = remember(cells) { cells.map { LabSettings.coefficient(it) } }
     val valid = coefficient.none { it == null }
-    val matrix = remember(values,coefficient,custom) {
-        ColorMatrix(transform(values.first()/100f,values.drop(1).map { it/100f },
-            if (custom && valid) coefficient.filterNotNull() else identity))
+    val matrix = remember(values,coefficient,custom,edits) {
+        ColorMatrix(edits.matrix(values,if (custom && valid) coefficient.filterNotNull() else identity))
     }
     val scope = rememberCoroutineScope()
     val saturation = remember { Animatable(100f) }
@@ -66,7 +66,7 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
         }
         playing?.start()
     }
-    val changed = values != defaults.levels || custom || coefficient != identity || image != 0 ||
+    val changed = !edits.neutral || values != defaults.levels || custom || coefficient != identity || image != 0 ||
         profile != catalog.profiles.firstOrNull() || playing != null || saturation.value != 100f
     ModalBottomSheet(onDismissRequest = close,sheetState = fullSheetState()) {
         val focus = LocalFocusManager.current
@@ -94,9 +94,10 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
                 if (short) Text(s(R.string.lab),style = MaterialTheme.typography.headlineSmall)
                 if (!pinned) photo()
                 ColorFields(values,cells,custom,coefficient,resetKey,{ values=it },{ cells=it },{ custom=it })
+                MoreColors(edits) { edits=it }
                 OutlinedButton({
                     val draft = LabSettings(values,custom,if (valid) cells else initial.cells,
-                        profile?.id?.takeUnless { profile == catalog.profiles.firstOrNull() },image)
+                        profile?.id?.takeUnless { profile == catalog.profiles.firstOrNull() },image,edits)
                     save(draft)
                     screen(draft)
                 }, Modifier.fillMaxWidth().padding(top=8.dp),enabled=!custom || valid) {
@@ -125,11 +126,12 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
                 values = defaults.levels
                 cells = defaults.cells
                 custom = false
+                edits = ColorEdits()
                 selected = null
                 image = 0
             },{
                 save(LabSettings(values,custom,if (valid) cells else initial.cells,
-                    profile?.id?.takeUnless { profile == catalog.profiles.firstOrNull() },image))
+                    profile?.id?.takeUnless { profile == catalog.profiles.firstOrNull() },image,edits))
                 close()
             },secondaryEnabled=changed,primaryEnabled=!custom || valid,restore=true)
         }

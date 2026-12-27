@@ -21,13 +21,15 @@ import app.spectra.R
 import app.spectra.domain.parseFactor
 import kotlin.math.*
 
-enum class Scale(val max: Int, val neutral: Int, val suffix: String) {
+enum class Scale(val max: Int, val neutral: Int, val suffix: String, val min: Int = 0) {
     FACTOR(200,100,""), HUE(360,0,"°"), SATURATION(100,0,"%"), LIGHTNESS(100,50,"%"),
-    RELATIVE(100,100,"%");
+    RELATIVE(100,100,"%"), ADJUST(100,0,"",-100), ROTATE(180,0,"°",-180),
+    REDUCE(100,0,"%"), DIM(80,0,"%"), INTENSITY(100,0,"");
 
     fun parse(text: String): Int? =
-        if (this == FACTOR) parseFactor(text) else text.trim().takeIf { it.matches(Regex("[0-9]{1,3}")) }
-            ?.toIntOrNull()?.takeIf { it in 0..max }
+        if (this == FACTOR) parseFactor(text) else text.trim().replace('−','-')
+            .takeIf { it.matches(Regex(if (min < 0) "[+-]?[0-9]{1,3}" else "[0-9]{1,3}")) }
+            ?.toIntOrNull()?.takeIf { it in min..max }
 }
 
 @Composable
@@ -49,7 +51,7 @@ fun PreciseDialog(title: String, value: Int, unit: Scale, dismiss: () -> Unit,
             Text(s(R.string.now_value,label(value)),color = cs.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilledTonalIconButton({ select((parsed ?: value)-1) },enabled = (parsed ?: value) > 0) {
+                FilledTonalIconButton({ select((parsed ?: value)-1) },enabled = (parsed ?: value) > unit.min) {
                     Glyph(R.drawable.ic_remove,s(R.string.reduce_value,title))
                 }
                 OutlinedTextField(buffer,{ if (it.length <= 16) buffer = it }, Modifier.weight(1f)
@@ -62,7 +64,11 @@ fun PreciseDialog(title: String, value: Int, unit: Scale, dismiss: () -> Unit,
                     Glyph(R.drawable.ic_add,s(R.string.increase_value,title))
                 }
             }
-            Text(s(if (parsed == null) R.string.invalid_number else R.string.range_hint,label(0),label(max)),
+            if (unit.min < 0) {
+                TextButton({ buffer = if (buffer.startsWith("-")) buffer.drop(1)
+                    else "-" + buffer.removePrefix("+") }) { Text("±  " + s(R.string.flip_sign)) }
+            }
+            Text(s(if (parsed == null) R.string.invalid_number else R.string.range_hint,label(unit.min),label(max)),
                 style = MaterialTheme.typography.bodySmall,color = if (parsed == null) cs.error else cs.onSurfaceVariant)
             val reset = minOf(unit.neutral,max)
             TextButton({ select(reset) }, enabled = parsed != reset) {

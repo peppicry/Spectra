@@ -1,5 +1,15 @@
 # Spectra test results
 
+## 0.4.0
+
+All 44 [unit tests](../app/src/test/java/app/spectra) and 12 [Android UI tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed. The UI tests ran on an emulator. Android lint reported 24 warnings, one suggestion and no errors. The signed APK passed alignment and signature checks and installed over 0.3.0 with the same signing certificate.
+
+With Shizuku running as System, all 21 [display tests](display-controls.md#how-we-checked-the-results) matched the expected matrix. The starting saturation was 1.20 with Extra dim on. In the signed app, selecting **Cinema** left the display unchanged until we tapped **Test on screen**. The timer restored all 16 entries. We tried **Cinema** again with **Temperature** at +25 and got the same original values back after tapping **Cancel**.
+
+The ADB shell test ran the release build’s color code from a computer connected to the phone. It changed Extra dim intensity, Color inversion, Vividness, Adaptive color tone and Eye comfort shield together, then restored the original settings and matrix. The phone’s display service registered the Eye comfort shield switch. Its schedule can delay the visible effect.
+
+The signed app stayed connected to Shizuku as System. We still need to check the **Android filters** screen with Shizuku running as the shell, along with HDR playback, root access and behavior after a reboot. The readings come from Android and the display driver. We didn’t measure light output with a colorimeter.
+
 ## 0.3.0
 
 All 37 [unit tests](../app/src/test/java/app/spectra) and 11 [Android tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed. The new tests cover the saturation steps available to the shell, RGB channel isolation, the reset timer, reconnecting during a test and reading the current user’s app settings. Android lint reported 23 warnings and no errors. The APK passed alignment and signature checks with the same certificate as 0.1.0 and 0.2.0.

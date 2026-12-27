@@ -50,21 +50,23 @@ fun ColumnScope.ColorPicker(hsl: Hsl, change: (Hsl) -> Unit) {
 }
 
 @Composable
-private fun ColorAxis(name: Int, unit: Scale, value: Float, brush: Brush, tint: Color, change: (Float) -> Unit) {
+internal fun ColorAxis(name: Int, unit: Scale, value: Float, brush: Brush, tint: Color, change: (Float) -> Unit) {
     val title = s(name)
-    val number = (value * unit.max).roundToInt()
+    val span = unit.max-unit.min
+    val number = unit.min + (value * span).roundToInt()
     val interactions = remember { MutableInteractionSource() }
     val dragging by interactions.collectIsDraggedAsState()
     val pulse = feedback()
     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
         Text(title,Modifier.weight(1f),style = MaterialTheme.typography.titleSmall)
         InlineValue(title,number,unit,cs.primary) {
-            if (it != number) change(it.toFloat() / unit.max)
+            if (it != number) change((it-unit.min).toFloat() / span)
         }
     }
     Slider(controlledSlider(value),{ next ->
         val v = next.coerceIn(0f,1f)
-        if ((v * unit.max).roundToInt() == unit.neutral && number != unit.neutral) pulse()
+        val nextNumber = unit.min + (v * span).roundToInt()
+        if (number != unit.neutral && (number-unit.neutral)*(nextNumber-unit.neutral) <= 0) pulse()
         change(v)
     },Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
         contentDescription = title

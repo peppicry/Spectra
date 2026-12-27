@@ -34,7 +34,8 @@ data class LabSettings(
     val matrix: Boolean = false,
     val cells: List<String> = List(9) { if (it % 4 == 0) "1" else "0" },
     val transition: String? = null,
-    val image: Int = 0
+    val image: Int = 0,
+    val edits: ColorEdits = ColorEdits()
 ) {
     init {
         require(levels.size == 4 && levels.all { it in 0..200 })

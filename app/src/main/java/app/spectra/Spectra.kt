@@ -99,6 +99,9 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     fun endTrial(keep: Boolean) = app.launchIO {
         if (!app.controller.endTrial(keep)) notices.tryEmit(problemMessage(display.value.issue))
     }
+    fun previewNative(options: app.spectra.system.NativeColors) = app.launchIO {
+        if (!app.controller.previewNative(options)) notices.tryEmit(problemMessage(display.value.issue))
+    }
     fun setLayer(pkg: String, percent: Int) = app.launchIO {
         notices.tryEmit(if (app.controller.setLayer(pkg,percent)) R.string.layer_changed else problemMessage(display.value.issue))
     }
