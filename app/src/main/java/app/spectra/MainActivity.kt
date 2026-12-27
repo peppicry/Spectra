@@ -13,6 +13,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.core.os.LocaleListCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -29,7 +32,6 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val records by model.data.collectAsStateWithLifecycle()
             val draft by model.draft.collectAsStateWithLifecycle()
-            val error by model.app.repo.error.collectAsStateWithLifecycle()
             SpectraTheme(draft ?: records.prefs) {
                 val light = cs.background.luminance() > .5f
                 SideEffect {
@@ -39,6 +41,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 if (records.ready) {
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                        model.app.launchIO { model.app.start(true) }
+                    }
                     LaunchedEffect(records.prefs.language) {
                         val locales = LocaleListCompat.forLanguageTags(records.prefs.language)
                         if (AppCompatDelegate.getApplicationLocales() != locales)
@@ -110,7 +115,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 } else Surface(Modifier.fillMaxSize(), color = cs.background) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (error) Text(s(R.string.error_data)) else CircularProgressIndicator()
+                        if (records.failed) Column(Modifier.padding(24.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally,
+                            verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Text(s(R.string.error_data))
+                            Button(onClick=model.app.repo::retry) { Text(s(R.string.retry_storage)) }
+                        } else CircularProgressIndicator()
                     }
                 }
             }
@@ -118,7 +128,6 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onResume() {
         super.onResume()
-        model.app.launchIO { model.app.start(true) }
         model.app.updates.onForeground()
     }
     override fun onStop() {

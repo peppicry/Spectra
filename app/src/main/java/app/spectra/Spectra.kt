@@ -13,13 +13,14 @@ import rikka.shizuku.Shizuku
 class Spectra : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val repo by lazy { Repository(this, scope) }
+    val journal by lazy { ScreenJournal(this) }
     val updates by lazy { app.spectra.updates.UpdateController(this) }
     val controller by lazy {
         DisplayController(scope, { value ->
             if (repo.ready().original == null) repo.capture(value)
         }, { id ->
             repo.catalog { if (it.find(id) != null && id != it.last) it.copy(last = id) else it }
-        }, journal = ScreenJournal(this),
+        }, journal = journal,
             user = android.os.Process.myUserHandle().hashCode(),
             profileColors = { repo.state.value.catalog.find(it)?.tuning })
     }
@@ -43,11 +44,18 @@ class Spectra : Application() {
     }
 
     private fun refreshShizuku() {
-        if (!started) return
         launchIO {
+            if (!started && !journal.hasPending) return@launchIO
             val mode = repo.ready().prefs.access
-            if (mode in listOf(Access.AUTO, Access.SHIZUKU, Access.SYSTEM)) controller.connect(mode)
+            if (mode in listOf(Access.AUTO, Access.SHIZUKU, Access.SYSTEM))
+                controller.connect(mode,recoveryOnly = !started)
         }
+    }
+
+    suspend fun recoverDisplay() {
+        if (!journal.hasPending) return
+        val mode = repo.ready().prefs.access
+        if (mode != Access.DEMO) controller.connect(mode,recoveryOnly=true)
     }
 
     suspend fun start(fromActivity: Boolean) {
@@ -102,9 +110,14 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     }
     // Close or background can arrive before the first write has started its timer.
     private var previewJob: Job? = null
-    fun preview(tuning: Tuning) = app.launchIO {
-        if (!app.controller.preview(tuning)) notices.tryEmit(problemMessage(display.value.issue))
-    }.also { previewJob = it }
+    private fun startPreview(action: suspend () -> Boolean): Job {
+        val previous = previewJob
+        return app.launchIO {
+            previous?.join()
+            if (!action()) notices.tryEmit(problemMessage(display.value.issue))
+        }.also { previewJob = it }
+    }
+    fun preview(tuning: Tuning) = startPreview { app.controller.preview(tuning) }
     fun endTrial(keep: Boolean): Job {
         val write = previewJob
         return app.launchIO {
@@ -115,9 +128,7 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     fun cancelTrialOnStop() {
         if (display.value.trialSeconds > 0 || previewJob?.isActive == true) endTrial(false)
     }
-    fun previewNative(options: app.spectra.system.NativeColors) = app.launchIO {
-        if (!app.controller.previewNative(options)) notices.tryEmit(problemMessage(display.value.issue))
-    }
+    fun previewNative(options: NativeColors) = startPreview { app.controller.previewNative(options) }
     fun setLayer(pkg: String, percent: Int) = app.launchIO {
         notices.tryEmit(if (app.controller.setLayer(pkg,percent)) R.string.layer_changed else problemMessage(display.value.issue))
     }

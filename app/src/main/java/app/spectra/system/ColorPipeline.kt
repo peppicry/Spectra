@@ -47,25 +47,41 @@ data class ColorStatus(
     val percent: Int = 100,
     val perApp: Boolean = false,
     val layers: Map<String,Int> = emptyMap(),
-    val native: NativeColors? = null
+    val native: NativeColors? = null,
+    val base: DisplayBase? = null
 ) {
+    fun readable(tuning: Tuning) = tuning.readable(base ?: DisplayBase(100,1f))
     fun snap(value: Int) = shellMax?.let { RelativeSaturation.snap(value,it) } ?: value
     fun step(value: Int, direction: Int) = shellMax?.let { RelativeSaturation.step(value,it,direction) }
         ?: (value+direction).coerceIn(0,200)
 }
 
+/** Only these exact states can belong to a two-step write or a live trial. */
+data class DisplayChange(val original: Composition, val start: Composition, val target: Composition) {
+    init {
+        require(listOf(original,start,target).all { it.percent == 100 && !it.androidInversion &&
+            it.base.dim == original.base.dim })
+        require(start.base == original.base)
+    }
+    val intermediate get() = start.copy(tuning=target.tuning)
+    fun identify(raw: List<Double>?) = listOf(original,start,intermediate,target).firstOrNull { it.matches(raw) }
+}
+
 interface ColorStore {
+    var pendingChange: DisplayChange?
     var pendingNative: NativeTrial?
         get() = null
         set(value) { require(value == null) }
     var owned: Composition?
     var trialBase: Tuning?
+    val hasPending get() = pendingChange != null || pendingNative != null || trialBase != null
     fun approved(tuning: Tuning): Boolean
     fun approve(tuning: Tuning)
 
     fun finishTrial() {
         trialBase = null
         if (owned?.modified == false) owned = null
+        pendingChange = null
     }
 }
 
@@ -114,6 +130,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     private fun update(config: Composition?, info: TintReport?) {
         current = config
         status = ColorStatus(
+            base = config?.base,
             tuning = config?.tuning ?: Tuning(),
             matrix = !shell && config != null && config.percent == 100 && !config.androidInversion,
             relative = shell || config?.percent?.let { it < 100 } == true,
@@ -129,7 +146,8 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
 
     private fun parse(text: String, info: TintReport?, gain: Float?, inspecting: Boolean = false): Reading {
         val raw = MatrixReader.raw(text)
-        val saved = journal.owned
+        val pending = journal.pendingChange
+        val saved = pending?.identify(raw) ?: journal.owned
         if (saved != null && saved.matches(raw) && gain == saved.base.dim &&
             info?.active == (saved.percent < 100) && (!saved.androidInversion || native?.inverted == true)) {
             update(saved,info)
@@ -146,32 +164,30 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             else -> null
         }
         // Never reconstruct the OS matrix by copying the composite readback.
-        if (!inspecting && saved != null && clean != null && !saved.matches(raw)) {
+        if (!inspecting && pending == null && saved != null && clean != null && !saved.matches(raw)) {
             journal.owned = null
             journal.trialBase = null
         }
         update(clean,info)
-        if (clean == null && (info?.active == true || saved != null || shell)) {
+        if (clean == null && (info?.active == true || saved != null || pending != null || shell)) {
             return Reading(problem = Problem.FILTER)
         }
         return if (clean != null) Reading(clean.factor,Problem.NONE) else simple
     }
 
-    override suspend fun read(): Reading {
-        val info = report()
-        val gain = dim(info)
-        val text = safely { port.query(ColorRequest.Screen) }.orEmpty()
-        return parse(text,info,gain)
-    }
+    override suspend fun read() = observe(inspecting=false)
 
     // A diagnostic read must never recover a pending trial or edit the recovery journal.
     override fun accessIssue() = device.accessIssue()
 
-    suspend fun inspect(): Reading {
-        if (shell) native = safely { nativeState() }
+    suspend fun inspect() = observe(inspecting=true)
+
+    private suspend fun observe(inspecting: Boolean): Reading {
+        if (shell && inspecting) native = safely { nativeState() }
         val info = report()
         val gain = dim(info)
-        return parse(port.query(ColorRequest.Screen),info,gain,inspecting=true)
+        val text = safely { port.query(ColorRequest.Screen) }.orEmpty()
+        return parse(text,info,gain,inspecting)
     }
 
     private suspend fun verify(target: Composition): Boolean {
@@ -238,6 +254,14 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             DisplaySetting.entries.any { it.panel && (target[it] == null) != (before[it] == null) } ||
             nativeState() != before || !reference.matches(MatrixReader.raw(port.query(ColorRequest.Screen))))
             throw ColorFailure(Problem.EXTERNAL)
+        if (target.enabled && (!before.enabled || target.level != before.level || target.inverted != before.inverted)) {
+            val strength = target.level ?: report()?.strength?.takeIf { it >= 0 }
+            if (strength != null) {
+                val gain = dim(TintReport(false,strength,emptyMap())) ?: throw ColorFailure(Problem.UNREADABLE)
+                if (!reference.copy(base=reference.base.copy(dim=gain),androidInversion=target.inverted).readable())
+                    throw ColorFailure(Problem.UNSAFE)
+            }
+        }
         journal.pendingNative = NativeTrial(before,target,reference)
         try {
             changeSettings(before,target)
@@ -258,7 +282,12 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         if (!keep || conflict) changeSettings(trial.test,trial.previous,restoring=true)
         if (conflict) {
             // Preserve a setting edited elsewhere. Roll back the other fields from this trial.
-            native = nativeState()
+            val after = nativeState()
+            native = after
+            if (DisplaySetting.entries.any { key ->
+                    trial.test[key] != trial.previous[key] && (after[key] == trial.test[key] ||
+                        key.panel && after[key] == null)
+                }) throw ColorFailure(Problem.MISMATCH)
             journal.pendingNative = null
             throw ColorFailure(Problem.EXTERNAL)
         }
@@ -281,9 +310,47 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         if ((after.layers[pkg] ?: 100) != percent) throw ColorFailure(Problem.MISMATCH)
     }
 
-    suspend fun setTuning(tuning: Tuning) {
-        if (!tuning.readable()) throw ColorFailure(Problem.UNSAFE)
+    fun beginChange(tuning: Tuning, value: Int, trial: Boolean = false) {
+        val start = current ?: throw ColorFailure(Problem.FILTER)
+        if (!status.matrix) throw ColorFailure(Problem.NEEDS_MATRIX)
+        val prior = journal.pendingChange
+        if (journal.pendingNative != null || prior != null && !trial) throw ColorFailure(Problem.EXTERNAL)
+        val target = start.copy(tuning=tuning,base=start.base.copy(saturation=value))
+        if (!tuning.neutral && (!start.copy(tuning=tuning).readable() || !target.readable()))
+            throw ColorFailure(Problem.UNSAFE)
+        journal.pendingChange = DisplayChange(prior?.original ?: start,start,target)
+    }
+
+    /** Restore only an observed step of our own operation. Never copy a foreign matrix. */
+    suspend fun rollback(): Reading {
+        val change = journal.pendingChange ?: throw ColorFailure(Problem.EXTERNAL)
+        val baseline = change.original
+        val read = read()
+        val observed = current ?: throw ColorFailure(Problem.UNREADABLE)
+        if (read.value == null || !status.matrix) throw ColorFailure(Problem.NEEDS_MATRIX)
+        if (observed !in listOf(change.start,change.target,change.intermediate,baseline)) {
+            // A new, identifiable OS baseline supersedes a stale display change (e.g. reboot).
+            if (!observed.modified) {
+                journal.owned = null
+                journal.finishTrial()
+            }
+            throw ColorFailure(Problem.EXTERNAL)
+        }
+        if (observed.base.saturation != baseline.base.saturation) {
+            val intermediate = observed.copy(base=baseline.base)
+            transition(observed,intermediate) { device.send(baseline.base.saturation) }
+        }
+        setTuning(baseline.tuning,restoring=true)
+        val verified = read()
+        if (verified.value != baseline.factor || current != baseline) throw ColorFailure(Problem.MISMATCH)
+        journal.owned = baseline.takeIf { it.modified }
+        journal.finishTrial()
+        return verified
+    }
+
+    suspend fun setTuning(tuning: Tuning, restoring: Boolean = false) {
         val old = current ?: throw ColorFailure(Problem.FILTER)
+        if (!restoring && !tuning.readable(old.base)) throw ColorFailure(Problem.UNSAFE)
         if (!status.matrix) throw ColorFailure(Problem.NEEDS_MATRIX)
         if (old.tuning == tuning) return
         val next = old.copy(tuning = tuning)
@@ -299,8 +366,9 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             val requested = RelativeSaturation.percent(value,max)
             val next = old.copy(percent = requested)
             transition(old,next) { port.query(ColorRequest.Relative(requested)) }
-        } else if (old != null && !old.tuning.neutral) {
+        } else if (old != null && (!old.tuning.neutral || journal.pendingChange != null)) {
             val next = old.copy(base = old.base.copy(saturation = value))
+            if (!next.tuning.neutral && !next.readable()) throw ColorFailure(Problem.UNSAFE)
             transition(old,next) { device.send(value) }
         } else device.send(value)
     }

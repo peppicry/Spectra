@@ -46,7 +46,7 @@ internal fun ContrastControl(model: MainModel, state: DisplayState, control: Hom
     val current = state.colors.tuning
     val level = control.value(state)
     val draft = remember(level,current) { current.withContrast(level) }
-    val valid = local || draft.readable()
+    val valid = local || state.colors.readable(draft)
     val pending = level != control.current(state)
     val active = control.testing && state.trialSeconds > 0
     var live by remember { mutableStateOf(false) }

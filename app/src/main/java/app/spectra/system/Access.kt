@@ -8,15 +8,17 @@ import kotlinx.coroutines.*
 import moe.shizuku.server.IShizukuService
 import rikka.shizuku.*
 import java.io.InputStream
+import java.io.IOException
+import kotlin.coroutines.EmptyCoroutineContext
 
 data class Connection(
     val method: Access = Access.DEMO, val uid: Int? = null, val online: Boolean = false,
     val problem: Problem = Problem.NONE, val read: Reading = Reading(),
     val write: Write = Write.UNKNOWN, val busy: Boolean = false, val canRequest: Boolean = false,
-    val colors: ColorStatus = ColorStatus()
+    val colors: ColorStatus = ColorStatus(), val recoveryPending: Boolean = false
 ) {
     val local get() = method == Access.DEMO
-    val usable get() = !busy && (local || online && read.problem != Problem.FILTER &&
+    val usable get() = !busy && (local || online && !recoveryPending && read.problem != Problem.FILTER &&
         (!colors.relative || colors.shellMax != null))
 }
 
@@ -44,12 +46,16 @@ private fun writeArgs(value: Int): Array<String> {
 }
 
 /** Drain both pipes concurrently. Do not retain other apps' layer names or save dumps. */
-private fun InputStream.collectOutput(matrixOnly: Boolean, report: Boolean = false): String = bufferedReader().useLines { lines ->
+private fun InputStream.collectOutput(matrixOnly: Boolean, report: Boolean = false): String =
+    object : java.io.FilterInputStream(this) {
+        private var remaining = 8 * 1024 * 1024
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (remaining <= 0) throw IOException("Output limit exceeded")
+            return super.read(b,off,minOf(len,remaining)).also { if (it > 0) remaining -= it }
+        }
+    }.bufferedReader().useLines { lines ->
     buildString {
-        var size = 0
         lines.forEach { line ->
-            size += line.length
-            check(size < 8 * 1024 * 1024)
             if (report) {
                 check(length + line.length < 1_048_576)
                 appendLine(line)
@@ -76,16 +82,56 @@ internal fun checkedOutput(args: Array<String>, exit: Int, out: String, err: Str
     return out
 }
 
-private suspend fun remote(args: Array<String>, matrix: Boolean): String = coroutineScope {
-    val remote = IShizukuService.Stub.asInterface(Shizuku.getBinder()).newProcess(args, null, null)
+// A descendant may keep a pipe open after the process exits. Never join a blocked
+// reader on the display queue. Closing the raw descriptors unblocks the workers.
+private fun dispatchIo(block: () -> Unit) = Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable(block))
+
+private suspend fun <T> blockingIo(block: () -> T): T = suspendCancellableCoroutine { result ->
+    dispatchIo { if (result.isActive) result.resumeWith(runCatching(block)) }
+}
+
+internal suspend fun processOutput(
+    args: Array<String>, matrix: Boolean, timeoutMs: Long,
+    stdout: InputStream, stderr: InputStream, destroy: () -> Unit, wait: () -> Int
+): String {
     try {
+        return withTimeoutOrNull(timeoutMs) {
+            val out = async { blockingIo { stdout.collectOutput(matrix,args.last() == "color_display") } }
+            val err = async { blockingIo { stderr.collectOutput(false) } }
+            val exit = blockingIo(wait)
+            checkedOutput(args,exit,out.await(),err.await())
+        } ?: throw IOException("Command timed out")
+    } finally {
+        dispatchIo { runCatching(destroy) }
+        dispatchIo { runCatching { stdout.close() } }
+        dispatchIo { runCatching { stderr.close() } }
+    }
+}
+
+internal suspend fun localOutput(process: Process, args: Array<String>, matrix: Boolean, timeoutMs: Long): String {
+    return processOutput(args,matrix,timeoutMs,process.inputStream,process.errorStream,process::destroy) {
+        process.outputStream.close()
+        process.waitFor()
+    }
+}
+
+private suspend fun remote(args: Array<String>, matrix: Boolean): String {
+    val remote = IShizukuService.Stub.asInterface(Shizuku.getBinder()).newProcess(args, null, null)
+    var output: InputStream? = null
+    val errors: InputStream
+    try {
+        output = ParcelFileDescriptor.AutoCloseInputStream(remote.inputStream)
+        errors = ParcelFileDescriptor.AutoCloseInputStream(remote.errorStream)
+    } catch (e: Exception) {
+        runCatching { output?.close() }
+        dispatchIo { runCatching { remote.destroy() } }
+        throw e
+    }
+    return processOutput(args,matrix,5000,output,errors,remote::destroy) {
         remote.outputStream.close()
-        val output = async(Dispatchers.IO) { ParcelFileDescriptor.AutoCloseInputStream(remote.inputStream)
-            .collectOutput(matrix,args.last() == "color_display") }
-        val errors = async(Dispatchers.IO) { ParcelFileDescriptor.AutoCloseInputStream(remote.errorStream).collectOutput(false) }
         check(remote.waitForTimeout(5, "SECONDS"))
-        checkedOutput(args,remote.exitValue(),output.await(),errors.await())
-    } finally { runCatching { remote.destroy() } }
+        remote.exitValue()
+    }
 }
 
 open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, ColorPort {
@@ -161,20 +207,18 @@ catch (_: Exception) { null }
 
 /** Only closed operations, with validated numeric values and package identifiers. */
 class RootAccess : Transport, ColorPort {
-    private suspend fun call(args: Array<String>, matrix: Boolean = false): String = coroutineScope {
+    private var lost = false
+    override fun accessIssue() = if (lost) Problem.LOST else null
+    private suspend fun call(args: Array<String>, matrix: Boolean = false): String {
         require(args.all { it.matches(Regex("[a-zA-Z0-9_./:+-]+")) })
         val command = "test \"$(/system/bin/id -u)\" = 0 && exec " + args.joinToString(" ")
-        val process = ProcessBuilder("su", "-c", command).start()
-        try {
-            process.outputStream.close()
-            val out = async(Dispatchers.IO) { process.inputStream.collectOutput(matrix,args.last()=="color_display") }
-            val err = async(Dispatchers.IO) { process.errorStream.collectOutput(false) }
-            check(withTimeoutOrNull(12_000) {
-                while (runCatching { process.exitValue() }.isFailure) delay(30)
-                true
-            } == true)
-            checkedOutput(args,process.exitValue(),out.await(),err.await())
-        } finally { process.destroy() }
+        return try {
+            localOutput(ProcessBuilder("su", "-c", command).start(),args,matrix,12_000)
+                .also { if (matrix) lost = false }
+        } catch (e: Exception) {
+            if (matrix && e !is CancellationException) lost = true
+            throw e
+        }
     }
     override suspend fun probe(): Connection {
         val c = Connection(Access.ROOT)

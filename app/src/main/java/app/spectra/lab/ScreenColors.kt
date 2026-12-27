@@ -65,7 +65,7 @@ internal fun ScreenColorEditor(
     val canWrite = display.connection.usable && display.colors.matrix
     val active = display.trialSeconds > 0
     val pending = draft != current
-    val valid = draft?.readable() == true
+    val valid = draft?.let(display.colors::readable) == true
     val scope = rememberCoroutineScope()
     val saved = remember(records.catalog) { records.catalog.profiles.filter { it.tuning != null } }
     var previouslyActive by remember { mutableStateOf(false) }

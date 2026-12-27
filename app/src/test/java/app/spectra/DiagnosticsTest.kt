@@ -47,6 +47,9 @@ class DiagnosticsTest {
         assertEquals(Check.AVAILABLE,checks.read)
         assertEquals(Check.UNTESTED,checks.write)
         assertEquals(Check.UNAVAILABLE,checks.automation)
+        assertEquals(Check.UNTESTED,ctrl.state.value.capabilities(true).automation)
+        assertEquals(Check.FAILED,ctrl.state.value.copy(saturationWrite=Write.REFUSED,
+            connection=connected.connection.copy(write=Write.VERIFIED)).capabilities(true).automation)
         assertEquals(Check.UNAVAILABLE,checks.restore)
         assertEquals(0,port.sends)
         assertEquals(1,port.probes)

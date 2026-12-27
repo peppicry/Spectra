@@ -26,6 +26,8 @@
     <string name="ok">OK</string>
     <string name="standard">Perfil padrão</string>
     <string name="error_data">Falha ao ler ou salvar os dados</string>
+    <string name="retry_storage">Tentar novamente</string>
+    <string name="recovery_pending">A restauração das cores está pendente. Reconecte com o mesmo acesso usado no ajuste.</string>
     <string name="preset0">Original</string>
     <string name="preset1">Vibrante</string>
     <string name="preset2">Gaming</string>

@@ -39,15 +39,8 @@ private data class Detail(val label: String, val value: String, val explanation:
 // Only read the public version property. Do not query the device serial or dump system properties.
 private suspend fun oneUi(): String? = withContext(Dispatchers.IO) {
     safely {
-        val process = ProcessBuilder("/system/bin/getprop","ro.build.version.oneui").start()
-        try {
-            withTimeoutOrNull(1200) {
-                while (runCatching { process.exitValue() }.isFailure) delay(30)
-                if (process.exitValue() == 0) process.inputStream.bufferedReader().use {
-                    oneUiVersion(it.readLine().orEmpty())
-                } else null
-            }
-        } finally { process.destroy() }
+        val args = arrayOf("/system/bin/getprop","ro.build.version.oneui")
+        oneUiVersion(localOutput(ProcessBuilder(*args).start(),args,false,1200).trim())
     }
 }
 
@@ -171,6 +164,7 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
         one?.let { Detail("One UI",it) },
         Detail(s(R.string.diag_version),BuildConfig.VERSION_NAME),Detail(s(R.string.diag_build),BuildConfig.VERSION_CODE.toString()),
         activeMethod,uid,backend?.let { Detail(it,service.value) },
+        c.colors.shellMax?.let { Detail(s(R.string.shell_base),number(it)) },
         Detail("SurfaceFlinger",s(when {
             busy -> R.string.access_check
             c.online && display.identified != null -> R.string.access_available
@@ -234,7 +228,6 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
                 }
                 InfoCard(techTitle,R.drawable.ic_settings,expandable=true) {
                     technical.forEach { Fact(it) }
-                    c.colors.shellMax?.let { Fact(Detail(s(R.string.shell_base),number(it))) }
                 }
                 InfoCard(s(R.string.diag_recent),R.drawable.ic_restart_alt,expandable=true) {
                     Text(s(R.string.diag_events_note),style=MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)

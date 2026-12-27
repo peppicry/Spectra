@@ -141,12 +141,18 @@ class SaturationWidget : ControlWidget()
 
 class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val app = context.applicationContext as Spectra
         val pending = goAsync()
         app.launchIO {
             try {
                 withTimeoutOrNull(8500) {
+                    if (app.journal.hasPending) {
+                        RecoveryReceiver.schedule(app)
+                        app.recoverDisplay()
+                        if (app.journal.hasPending) return@withTimeoutOrNull
+                    }
+                    if (intent.action != Intent.ACTION_BOOT_COMPLETED) return@withTimeoutOrNull
                     if (!app.repo.ready().prefs.boot) return@withTimeoutOrNull
                     if (app.repo.ready().prefs.access in listOf(Access.SHIZUKU,Access.SYSTEM,Access.AUTO))
                         withTimeoutOrNull(3500) { while (!rikka.shizuku.Shizuku.pingBinder()) delay(250) }

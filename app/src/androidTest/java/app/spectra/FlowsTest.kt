@@ -21,6 +21,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import app.spectra.data.Records
+import app.spectra.data.ScreenJournal
+import app.spectra.system.DisplayChange
 import app.spectra.ui.decimal
 import org.junit.*
 import org.junit.runner.RunWith
@@ -72,6 +74,31 @@ class FlowsTest {
             }
             rule.waitUntil(5000) { repo.state.value == before }
         } finally { file.delete() }
+    }
+
+    @Test fun recoveryJournalSurvivesReopeningAndKeepsConfirmedColors() {
+        Assume.assumeTrue(app.controller.state.value.connection.method == Access.DEMO && !app.journal.hasPending)
+        val context = object : android.content.ContextWrapper(app) {
+            override fun getSharedPreferences(name: String?, mode: Int) =
+                super.getSharedPreferences("isolated_recovery_test",mode)
+        }
+        val original = Composition(DisplayBase(123,.81f))
+        val target = original.copy(tuning=Tuning().withContrast(135))
+        val change = DisplayChange(original,original,target)
+        val store = ScreenJournal(context)
+        try {
+            store.pendingChange = change
+            store.owned = target
+            val reopened = ScreenJournal(context)
+            Assert.assertEquals(change,reopened.pendingChange)
+            Assert.assertEquals(target,reopened.owned)
+            reopened.finishTrial()
+            Assert.assertFalse(store.hasPending)
+            Assert.assertEquals(target,store.owned)
+        } finally {
+            store.owned = null
+            store.finishTrial()
+        }
     }
 
     @Test fun languagesAndContrast() {

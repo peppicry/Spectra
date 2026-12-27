@@ -10,6 +10,14 @@ The [reader](../app/src/main/java/app/spectra/domain/Saturation.kt) estimates a 
 
 If the output contains several matrices or an incompatible filter, Spectra can’t isolate the saturation setting. The app leaves the filter in place. If there is no reading at all, the diagnostics show that the system value is unavailable.
 
+### Diagnostics
+
+**Access method** shows the method you picked and the identity that actually connected. For example, **Automatic** can connect through **System** with UID 1000. **Check compatibility** and **Diagnostics** read the same connection. Opening or refreshing Diagnostics never sends a test adjustment, captures a new starting value or restores a pending color trial.
+
+The [controller](../app/src/main/java/app/spectra/system/DisplayController.kt) tracks saturation changes separately from color filters. A successful read or a confirmed contrast adjustment leaves **Global adjustment** untested. Returning to the previous saturation has its own check. A missing reading appears as a dash even if Spectra still knows the last confirmed value.
+
+**Recent events** keeps up to 20 entries in memory until the app process exits. Each entry holds a timestamp, an event type and, where relevant, a saturation value. **Copy diagnostics** leaves out the event list, app and profile names, and device identifiers such as the serial number.
+
 ## Applying a change
 
 When you select **Shizuku · System**, [Spectra checks](../app/src/main/java/app/spectra/system/Access.kt) whether Shizuku is already running with System permissions (UID 1000). Spectra can’t grant those permissions itself. The [Shizuku API](https://github.com/RikkaApps/Shizuku-API) reports connection and permission changes. For root access, Spectra checks the UID inside the root session.
@@ -28,7 +36,17 @@ Some phones offer more vivid colors through a preset. Android’s [Boosted mode]
 
 The [color pipeline](../app/src/main/java/app/spectra/system/ColorPipeline.kt) checks a single readable display, current color filters, and the actual Extra dim coefficients before applying an affine matrix. The [calculation](../app/src/main/java/app/spectra/domain/DisplayColor.kt) uses the same mid-gray pivot as the Lab. The offset is normalized for the compositor. With a uniform dimming matrix D, a user transform L and a separate saturation matrix S, Spectra sends D × L and checks D × L × S. Sending the entire readback would apply saturation twice.
 
-The [Android framework](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/master/services/core/java/com/android/server/display/color/DisplayTransformManager.java#154) also writes this matrix when color filters change. Spectra checks the last owned state before restoring it. The on-device journal is separate from profile exports. The confirmation timer runs inside Spectra. A forced stop or loss of Shizuku can delay recovery until the next authorized connection.
+The [Android framework](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/master/services/core/java/com/android/server/display/color/DisplayTransformManager.java#154) also writes this matrix when color filters change. Spectra checks the last owned state before restoring it. The on-device journal is separate from profile exports.
+
+Spectra estimates whether the confirmation controls will stay legible by sampling shades of gray through the combined matrix. The check accounts for clipping, saturation and the measured Extra dim factor. Panel brightness and ambient light still affect what you see.
+
+### Interrupted changes
+
+Before a color trial or a profile change that replaces the screen matrix, Spectra saves the starting state and the expected steps on the device. It reads the display back after each change. If the final check fails, it tries to undo both steps in reverse order. It won't write over a matrix it can't identify. For Android filters, it restores the settings it changed and leaves other edits alone.
+
+The 12-second countdown runs in the app. A separate [Android alarm](https://developer.android.com/develop/background-work/services/alarms) can start recovery if the process exits. Android can delay that alarm. Spectra also checks for unfinished work after an update, a reboot or a new connection. If you force stop the app, open it again. If access was revoked, restore access and reconnect first.
+
+Command timeouts cover both output streams and the process itself. If Spectra can't read its settings, it retries three times. **Try again** reopens the same store without clearing your data.
 
 The [display controller](../app/src/main/java/app/spectra/system/DisplayController.kt) tracks the slider position, the requested value, the last confirmed value and the current reading separately. Values are stored in hundredths. During a drag, the controller keeps the most recent pending value and waits 100 ms between writes. It discards requests that belong to an old connection.
 

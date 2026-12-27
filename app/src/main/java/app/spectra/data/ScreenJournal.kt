@@ -5,11 +5,30 @@ import app.spectra.domain.*
 import app.spectra.system.ColorStore
 import app.spectra.system.NativeColors
 import app.spectra.system.NativeTrial
+import app.spectra.system.DisplayChange
+import app.spectra.system.RecoveryReceiver
 import org.json.JSONObject
 
 /** Device state is never exported with profiles or preferences. Called on the display IO queue. */
-class ScreenJournal(context: Context) : ColorStore {
+class ScreenJournal(private val context: Context) : ColorStore {
     private val storage = context.getSharedPreferences("screen_state", Context.MODE_PRIVATE)
+    private fun pending(key: String, raw: String?) {
+        // Arm before the first write. A stale alarm is harmless, as the receiver
+        // rechecks the journal under the display lock.
+        if (raw != null) RecoveryReceiver.schedule(context)
+        check(storage.edit().putString(key,raw).commit())
+        if (raw == null && !hasPending) RecoveryReceiver.cancel(context)
+    }
+    override var pendingChange: DisplayChange?
+        get() = storage.getString("change",null)?.let { raw ->
+            val obj = JSONObject(raw)
+            DisplayChange(Json.composition(obj.getString("original")),Json.composition(obj.getString("start")),
+                Json.composition(obj.getString("target")))
+        }
+        set(value) {
+            pending("change",value?.let { JSONObject().put("original",Json.composition(it.original))
+                .put("start",Json.composition(it.start)).put("target",Json.composition(it.target)).toString() })
+        }
     override var pendingNative: NativeTrial?
         get() = storage.getString("native_trial",null)?.let { raw ->
             val obj = JSONObject(raw)
@@ -27,7 +46,7 @@ class ScreenJournal(context: Context) : ColorStore {
                 .put("adaptive",s.adaptive).put("comfort",s.comfort)
             val raw = value?.let { JSONObject().put("previous",state(it.previous)).put("test",state(it.test))
                 .put("base",Json.composition(it.base)).toString() }
-            check(storage.edit().putString("native_trial",raw).commit())
+            pending("native_trial",raw)
         }
     override var owned: Composition?
         get() = storage.getString("owned",null)?.let { Json.composition(it) }

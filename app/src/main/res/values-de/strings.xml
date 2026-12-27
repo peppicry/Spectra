@@ -26,6 +26,8 @@
     <string name="ok">OK</string>
     <string name="standard">Standardprofil</string>
     <string name="error_data">Lesen oder Speichern fehlgeschlagen</string>
+    <string name="retry_storage">Erneut versuchen</string>
+    <string name="recovery_pending">Die Displayfarben müssen noch wiederhergestellt werden. Verbinde dich erneut mit derselben Zugriffsmethode.</string>
     <string name="preset0">Original</string>
     <string name="preset1">Lebendig</string>
     <string name="preset2">Gaming</string>

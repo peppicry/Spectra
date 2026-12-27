@@ -4,10 +4,10 @@
 
 Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.4.0](https://github.com/peppicry/Spectra/releases/download/v0.4.0/Spectra-0.4.0-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.4.0) · [Test results](docs/testing.md)
+**[Download Spectra 0.4.1](https://github.com/peppicry/Spectra/releases/download/v0.4.1/Spectra-0.4.1-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.4.1) · [Test results](docs/testing.md)
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="31%" alt="Saturation slider, photo preview and favorite profiles">
+  <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
   <img src="docs/screenshots/profiles.png" width="31%" alt="Profiles with their saturation values">
   <img src="docs/screenshots/lab.png" width="31%" alt="Lab photo preview with separate red, green and blue sliders">
 </p>
@@ -22,7 +22,7 @@ The slider runs from **0.00** (grayscale) to **2.00**, in steps of 0.01. **1.00*
 
 1. Start Shizuku with **System permissions (UID 1000)**.
 2. Open Spectra and tap the connection indicator on the Home screen. Tap **Allow Shizuku** and approve the request if prompted.
-3. Check that Spectra shows **System connected** and **Effective UID** reads **1000**. You can leave **Access method** set to **Automatic**.
+3. Check that the panel shows **System** and **UID 1000**. You can leave **Selected method** set to **Automatic**.
 
 **UID 2000** means Shizuku is using the ADB shell. The slider follows the available range. For example, with a base of 1.20, 95% gives about 1.14. Choose **Restore → Base value** to remove the reduction. To raise saturation above the base, select **System (UID 1000)** for `app.spectra` in Shizuku if available, then reopen Spectra.
 
@@ -30,20 +30,24 @@ If you already have root access, you can select **Root** in Spectra instead.
 
 ## Check your first adjustment
 
-1. Check **System value**. If it’s unavailable, Spectra can’t reliably save your starting point.
-2. Leave **Real-time adjustment** off. Change the value by 0.01 and tap **Apply**.
-3. Tap the connection indicator again. Look for **Confirmed by readback** under **Global adjustment**.
+1. Tap the connection indicator and choose **Check compatibility**. This reads the current saturation without changing it. If the reading fails, Spectra can’t reliably save your starting point.
+2. On Home, select **Saturation** and leave **Real-time adjustment** off. Change the value by 0.01 and tap **Apply**.
+3. Go to **Settings → Diagnostics**. **Global adjustment** changes from **Untested** to **Available** once Spectra reads back the value you set.
 4. Tap **Restore → Original value** to return to your starting point.
 
 **Previous value** goes back one adjustment. **Neutral** sets 1.00. The **Original** preset also sets 1.00, which may be different from the setting your phone had when you opened Spectra.
 
 ## Screen colors
 
+To change contrast on its own, tap **Contrast** on Home. Move the slider or tap the number for a precise value. The red, green and blue gains stay where you left them.
+
 Open **Home → Screen colors**. For a warmer picture, try **Temperature** at +25 under **White balance and hue**. You can leave saturation where it is. To see how that looks with a film effect, open **Filters** and select **Cinema**. Use **Intensity** to dial it back.
 
 Under **Light levels**, you can adjust digital brightness, lift the blacks, change the white level or dim the picture further. For more contrast alone, raise **Contrast** and leave all three RGB gains at 1.00.
 
-Tap **Test on screen**, then **Keep** within 12 seconds. **Cancel** brings back the previous colors. To remove an adjustment later, tap **Reset screen colors**, test the change and keep it. If another filter takes over, Spectra stops writing. See [how Spectra checks the display](docs/implementation.md).
+Tap **Test on screen** or turn on **Live preview** to see changes as you drag. Tap **Keep** within 12 seconds of your last change. Tap **Cancel** to go back. To remove an adjustment later, tap **Reset screen colors**, test the change and keep it.
+
+Keep Shizuku connected during a test. If Android stops Spectra or access drops, the previous colors may take longer to return. If you see a pending restore, reconnect with the same access method. Spectra checks the display before undoing a change. [How recovery works](docs/implementation.md#interrupted-changes)
 
 When Shizuku runs as the ADB shell, look for **Home → Android filters**. Depending on your phone, you may see **Extra dim**, **Color inversion**, **Vividness**, **Adaptive color tone** and **Eye comfort shield**. These change Android settings and stay separate from your profiles. [Compare the two access methods](docs/display-controls.md).
 
@@ -52,7 +56,7 @@ When Shizuku runs as the ADB shell, look for **Home → Android filters**. Depen
 - In **Profiles**, edit any of the six presets or create your own. Star a profile to show it on the Home screen.
 - Select **Include screen colors** to save your color adjustments and filter with a profile. Existing saturation profiles leave your other display settings alone. Test imported colors in **Screen colors → Load profile colors** before using them automatically.
 - In **Apps**, tap an app. If Android offers **Only this app** for your connection, you can reduce saturation for that app’s windows without the accessibility service. Set it to 100% and tap **Apply** to clear the adjustment. Some devices expose this filter to the ADB shell while keeping it unavailable to System.
-- In **Apps**, assign a profile to an app. To switch automatically, enable **App automation** and allow Spectra’s accessibility service. In split screen, the focused app’s profile affects both windows.
+- In **Apps**, assign a profile to an app. To switch automatically, turn on **Enable automation** and allow Spectra’s accessibility service. In split screen, the focused app’s profile affects both windows.
 - In **Settings**, choose what happens when you leave an app or lock the screen. You can also export profiles and settings to separate JSON files.
 - The Quick Settings tile cycles through favorites. Home screen widgets give you quick access to profiles and saturation controls.
 

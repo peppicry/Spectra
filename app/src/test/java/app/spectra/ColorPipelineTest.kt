@@ -13,6 +13,7 @@ class ColorPipelineTest {
     private val base = DisplayBase(120,.8680144f)
     private val red = Tuning(listOf(100,60,100,100))
     private class Journal : ColorStore {
+        override var pendingChange: DisplayChange? = null
         override var pendingNative: NativeTrial? = null
         override var owned: Composition? = null
         override var trialBase: Tuning? = null
@@ -28,14 +29,20 @@ class ColorPipelineTest {
         var direct = 0
         var shell = 0
         var ignored = false
+        var deny = false
+        var onSend: (() -> Unit)? = null
+        var readsUntilFailure = -1
         var native = NativeColors(1,9,null)
         override suspend fun probe() = Connection(if (uid==2000) Access.SHIZUKU else Access.SYSTEM,uid,true)
         override suspend fun read() = MatrixReader.read(query(ColorRequest.Screen))
         override suspend fun send(value: Int) {
+            check(!deny)
             direct++
             config = config.copy(base=config.base.copy(saturation=value))
+            onSend?.invoke()
         }
         override suspend fun matrix(values: List<Float>) {
+            check(!deny)
             matrices++
             if (ignored) return
             val tuning = listOf(Tuning(),red,Tuning(listOf(200,100,100,100))).single {
@@ -44,7 +51,8 @@ class ColorPipelineTest {
             config=config.copy(tuning=tuning)
         }
         override suspend fun query(request: ColorRequest): String = when(request) {
-            ColorRequest.Screen -> external ?: "colorTransformMatrix=[" + config.expected().chunked(4)
+            ColorRequest.Screen -> if (deny || --readsUntilFailure == 0) error("Read unavailable")
+                else external ?: "colorTransformMatrix=[" + config.expected().chunked(4)
                 .joinToString("") { row -> row.joinToString(",","[","]") { String.format(Locale.US,"%.3f",it) } } + "]"
             ColorRequest.Help -> "set-saturation LEVEL\nset-layer-saturation LEVEL CALLER_PACKAGE TARGET_PACKAGE"
             ColorRequest.Mode -> "0"
@@ -52,6 +60,7 @@ class ColorPipelineTest {
             is ColorRequest.Setting -> {
                 val args=request.args
                 val key=DisplaySetting.entries.single { it.key == args[5] }
+                check(!deny)
                 if (args[3] == "get") native[key]?.toString() ?: "null" else {
                     val n=args.getOrNull(6)?.toInt()
                     native=when(key) {
@@ -371,5 +380,141 @@ class ColorPipelineTest {
         recovered.connect(Access.AUTO)
         assertEquals(Composition(base),p.config)
         assertNull(j.trialBase)
+    }
+
+    @Test fun failedFinalReadRestoresBothPartsAndDoesNotSaveTheProfile() = runTest {
+        val p = Port()
+        val j = Journal().apply { approve(red) }
+        val saved = mutableListOf<String>()
+        val ctrl = DisplayController(backgroundScope,{},{ saved += it },j){p}
+        ctrl.connect(Access.AUTO)
+        p.onSend = { p.onSend=null; p.readsUntilFailure=2 }
+        assertFalse(ctrl.apply(145,"profile",tuning=red))
+        assertEquals(2,p.direct)
+        assertEquals(2,p.matrices)
+        assertEquals(Composition(base),p.config)
+        assertEquals(120,ctrl.state.value.identified)
+        assertNull(ctrl.state.value.previous)
+        assertNull(ctrl.state.value.confirmed)
+        assertTrue(saved.isEmpty())
+        assertFalse(j.hasPending)
+    }
+
+    @Test fun interruptedProfileRecoversEvenWhenTheTargetWasNeutral() = runTest {
+        val p = Port()
+        val j = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},j){p}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.preview(red))
+        assertTrue(ctrl.endTrial(true))
+        val original = p.config
+        p.onSend = { p.onSend=null; p.deny=true }
+        assertFalse(ctrl.apply(140,"profile",tuning=Tuning()))
+        assertTrue(j.hasPending)
+        assertFalse(ctrl.apply(100))
+        assertEquals(140,p.config.factor)
+        p.deny=false
+        val restarted = DisplayController(backgroundScope,{},{},j){p}
+        restarted.connect(Access.SYSTEM,recoveryOnly=true)
+        assertFalse(j.hasPending)
+        assertEquals(original,p.config)
+        assertEquals(original,j.owned)
+        assertEquals(120,restarted.state.value.identified)
+    }
+
+    @Test fun failedRecoveryDefersUntilAccessReturnsAndIgnoresStaleAlarms() = runTest {
+        val p = Port()
+        val j = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},j){p}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.preview(red))
+        ctrl.connect(Access.SYSTEM,recoveryOnly=true)
+        assertEquals(red,p.config.tuning)
+        p.deny=true
+        advanceTimeBy(13000)
+        assertTrue(j.hasPending)
+        assertTrue(ctrl.state.value.connection.recoveryPending)
+        assertFalse(ctrl.state.value.connection.usable)
+        assertFalse(ctrl.preview(Tuning()))
+        p.deny=false
+        ctrl.connect(Access.SYSTEM,recoveryOnly=true)
+        assertFalse(j.hasPending)
+        assertFalse(ctrl.state.value.connection.recoveryPending)
+        assertEquals(Composition(base),p.config)
+        assertTrue(ctrl.preview(red))
+        assertTrue(ctrl.endTrial(true))
+        ctrl.connect(Access.SYSTEM,recoveryOnly=true)
+        assertEquals(red,p.config.tuning)
+    }
+
+    @Test fun restartAtEitherStepOfProfileWriteRestoresBoth() = runTest {
+        val original = Composition(base)
+        val target = Composition(base.copy(saturation=145),red)
+        val change = DisplayChange(original,original,target)
+        for (observed in listOf(original,change.intermediate,target)) {
+            val p = Port().apply { config=observed }
+            val j = Journal().apply { pendingChange=change; owned=target }
+            DisplayController(backgroundScope,{},{},j){p}.connect(Access.SYSTEM)
+            assertEquals(original,p.config)
+            assertFalse(j.hasPending)
+            assertNull(j.owned)
+        }
+    }
+
+    @Test fun neverRollBackOverAnExternalSetting() = runTest {
+        val p = Port()
+        val j = Journal().apply { approve(red) }
+        val ctrl = DisplayController(backgroundScope,{},{},j){p}
+        ctrl.connect(Access.SYSTEM)
+        val changed = Composition(base.copy(saturation=102))
+        p.onSend = { p.config=changed }
+        assertFalse(ctrl.apply(140,"profile",tuning=red))
+        assertEquals(1,p.matrices)
+        assertEquals(1,p.direct)
+        assertEquals(changed,p.config)
+        assertFalse(j.hasPending)
+    }
+
+    @Test fun externalMatrixChangeClearsActiveProfileAtSameSaturation() = runTest {
+        val p = Port()
+        val j = Journal().apply { approve(red) }
+        val ctrl = DisplayController(backgroundScope,{},{},j){p}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.apply(120,"profile",tuning=red))
+        assertEquals("profile",ctrl.state.value.active)
+        p.config=Composition(base)
+        assertTrue(ctrl.inspect())
+        assertNull(ctrl.state.value.active)
+        assertEquals(1,p.matrices)
+        assertEquals(red,j.owned?.tuning)
+        assertFalse(j.hasPending)
+    }
+
+    @Test fun nativeAccessLostAtTimeoutIsRecoverableAcrossProcesses() = runTest {
+        val p = Port(2000)
+        val j = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},j){p}
+        ctrl.connect(Access.SHIZUKU)
+        val original = p.native
+        assertTrue(ctrl.previewNative(original.copy(level=16,inversion=1)))
+        p.deny=true
+        advanceTimeBy(13000)
+        assertTrue(j.hasPending)
+        p.deny=false
+        DisplayController(backgroundScope,{},{},j){p}.connect(Access.SHIZUKU,recoveryOnly=true)
+        assertEquals(original,p.native)
+        assertFalse(j.hasPending)
+    }
+
+    @Test fun assessmentIncludesCurrentDisplayAndPermitsReset() {
+        val low = Tuning().withContrast(20)
+        assertTrue(low.readable())
+        assertFalse(low.readable(DisplayBase(165,.45f)))
+        assertTrue(Tuning().readable(DisplayBase(0,.1f)))
+        for (n in listOf(0,100,200)) {
+            val dim = DisplayBase(n,.868f)
+            assertTrue(red.readable(dim))
+            assertTrue(Composition(dim,androidInversion=true).readable())
+        }
     }
 }

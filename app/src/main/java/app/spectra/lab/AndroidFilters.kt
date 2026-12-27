@@ -38,7 +38,7 @@ internal fun AndroidFilters(model: MainModel, display: DisplayState, actual: Nat
     )
     fun dismiss() {
         if (closing) return
-        if (active || display.applying) model.endTrial(false)
+        model.cancelTrialOnStop()
         close()
     }
     ModalBottomSheet(onDismissRequest = { dismiss() },sheetState=fullSheetState()) {

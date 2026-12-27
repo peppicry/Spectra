@@ -1,5 +1,15 @@
 # Spectra test results
 
+## 0.4.1
+
+All 63 [unit tests](../app/src/test/java/app/spectra) and 20 [Android tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed. The Android suite ran on an emulator. Android lint reported 25 warnings, one suggestion and no errors. The release APK passed the alignment check and uses the same signing certificate as 0.4.0 and 0.4.1-preview.1.
+
+- **Recovery** — The tests interrupt a profile change after each step, fail the last read, revoke access during a trial and restore access with a new controller. They check the original matrix and saturation and verify that Spectra leaves an unrelated change alone. These failure cases use simulated display services.
+- **Storage and processes** — The suite covers a stalled first read, automatic and manual retries, a failed read after a successful one, and output pipes that stay open after the command exits.
+- **Interface** — The Android tests cover the Home wordmark, independent contrast and saturation controls, live preview, the two access screens, clipboard contents and reopening the recovery journal. An emulator upgrade from 0.4.0 kept the default profile and haptic feedback setting.
+
+The tests can't predict when Android will deliver an alarm after the process stops. The [legibility check](implementation.md#screen-colors) estimates the effect of the color transform. We didn't measure panel luminance or cut off Shizuku during a live adjustment on a phone.
+
 ## 0.4.0
 
 All 44 [unit tests](../app/src/test/java/app/spectra) and 12 [Android UI tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed. The UI tests ran on an emulator. Android lint reported 24 warnings, one suggestion and no errors. The signed APK passed alignment and signature checks and installed over 0.3.0 with the same signing certificate.

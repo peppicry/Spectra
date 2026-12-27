@@ -29,17 +29,7 @@ data class Tuning(val levels: List<Int> = List(4) { 100 }, val mix: List<Float> 
         }
     }
 
-    // Reject transformations that would make the confirmation dialog illegible.
-    fun readable(): Boolean {
-        val a = affine(1f)
-        if (a.any { !it.isFinite() || it !in -8f..8f }) return false
-        fun gray(v: Float) = (0..2).sumOf { r ->
-            val start = 4*r
-            val out = ((a[start]+a[start+1]+a[start+2])*v+a[start+3]).coerceIn(0f,1f)
-            out.toDouble() * listOf(.213,.715,.072)[r]
-        }
-        return abs(gray(1f)-gray(0f)) >= .12
-    }
+    fun readable(base: DisplayBase = DisplayBase(100,1f)) = neutral || Composition(base,this).readable()
 }
 fun LabSettings.asTuning() = Tuning(levels, if (matrix) cells.map { requireNotNull(LabSettings.coefficient(it)) } else identity, edits)
 
@@ -53,6 +43,26 @@ data class Composition(val base: DisplayBase, val tuning: Tuning = Tuning(), val
     init { require(percent in 0..100 && (tuning.neutral || (percent == 100 && !androidInversion))) }
     val factor get() = (base.saturation * percent / 100f).roundToInt()
     val modified get() = !tuning.neutral || percent != 100
+    // Sample clipped output, including native dimming and both saturation stages.
+    // This estimates tonal separation, not the physical luminance of the panel.
+    fun readable(): Boolean {
+        if (tuning.affine(base.dim).any { !it.isFinite() || it !in -8f..8f }) return false
+        val m = expected()
+        fun gray(v: Float): Float {
+            fun channel(i: Int) = ((m[i]+m[i+1]+m[i+2])*v+m[i+3]).coerceIn(0f,1f)
+            return .213f*channel(0)+.715f*channel(4)+.072f*channel(8)
+        }
+        val range = gray(1f)-gray(0f)
+        if (abs(range) < .12f || (gray(.9f)-gray(.1f))*sign(range) < .08f) return false
+        // Strong clipping can reverse the order of grays between two readable endpoints.
+        var previous = gray(0f)
+        for (i in 1..16) {
+            val next = gray(i/16f)
+            if ((next-previous)*sign(range) < -.01f) return false
+            previous = next
+        }
+        return true
+    }
     fun expected(): List<Float> {
         val p = percent / 100f
         val s = base.saturation / 100f

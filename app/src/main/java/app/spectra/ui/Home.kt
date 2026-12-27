@@ -46,11 +46,10 @@ internal val Problem.label get() = when (this) {
     Problem.EXTERNAL -> R.string.external
     else -> app.spectra.problemMessage(this)
 }
-@Composable fun Connection.status() = when {
-    busy -> s(R.string.checking)
-    local -> s(R.string.demo)
-    !online -> s(R.string.unavailable)
-    else -> s(R.string.connected, s(if (method == Access.SYSTEM) R.string.system_name else method.label))
+@Composable fun Connection.status() = when (linkState) {
+    LinkState.ONLINE -> s(R.string.connected,activeName())
+    LinkState.DEMO -> s(R.string.demo_short)
+    else -> s(linkState.label)
 }
 
 @Composable fun inlineStatus(): Boolean {
@@ -65,7 +64,7 @@ internal val Problem.label get() = when (this) {
             if (link.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             else Glyph(if (link.local) R.drawable.ic_visibility else if (link.online) R.drawable.ic_link else R.drawable.ic_link_off,
                 tint = if (link.online) cs.secondary else cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            Text(if (link.local && !link.busy) s(R.string.demo_short) else link.status(), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, false))
+            Text(link.status(), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, false))
             Glyph(R.drawable.ic_expand_more, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
@@ -83,6 +82,10 @@ internal val Problem.label get() = when (this) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!inlineStatus()) ConnectionBadge(link,access)
+        if (link.recoveryPending) {
+            Text(s(R.string.recovery_pending),style=MaterialTheme.typography.bodyMedium,color=cs.onSurface)
+            OutlinedButton(access,Modifier.fillMaxWidth()) { Text(s(R.string.access)) }
+        }
         if (expanded) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Preview(state.selected, state.current.takeUnless { link.local }, Modifier.weight(1f),extra=preview)

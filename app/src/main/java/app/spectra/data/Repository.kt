@@ -9,12 +9,55 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.spectra.domain.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.channels.Channel
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 private val Context.store by preferencesDataStore("spectra")
 
 data class Records(val prefs: Preferences = Preferences(), val catalog: Catalog = Catalog(),
-                   val original: Int? = null, val ready: Boolean = false)
+                   val original: Int? = null, val ready: Boolean = false, val failed: Boolean = false)
+
+/** Recollect the same store. Never replace unreadable data with defaults. */
+internal class RecordReader(source: Flow<Records>, scope: CoroutineScope) {
+    private val retry = Channel<Unit>(Channel.CONFLATED)
+    private val records = MutableStateFlow(Records())
+    val state = records.asStateFlow()
+    init {
+        scope.launch {
+            var failures = 0
+            while (isActive) {
+                try {
+                    coroutineScope {
+                        val deadline = launch {
+                            delay(6_000)
+                            throw IOException("Storage unavailable")
+                        }
+                        source.collect {
+                            deadline.cancel()
+                            if (records.value.ready) failures = 0
+                            records.value = it
+                        }
+                    }
+                    break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    records.update { it.copy(ready=false,failed=true) }
+                    val delayMs = listOf(300L,1_000L,3_000L).getOrNull(failures++)
+                    val manual = if (delayMs == null) retry.receive()
+                        else withTimeoutOrNull(delayMs) { retry.receive() }
+                    if (manual != null) failures = 0
+                    records.update { it.copy(failed=false) }
+                }
+            }
+        }
+    }
+    fun retry() { if (state.value.failed) retry.trySend(Unit) }
+    suspend fun ready(): Records = withTimeoutOrNull(7_000) {
+        state.first { it.ready || it.failed }.takeIf { it.ready }
+    } ?: throw IOException("Storage unavailable")
+}
 
 class Repository(private val context: Context, scope: CoroutineScope) {
     private val options = stringPreferencesKey("settings")
@@ -42,14 +85,14 @@ class Repository(private val context: Context, scope: CoroutineScope) {
             }
         }
     }
-    val error = MutableStateFlow(false)
-    val state = db.data.map { data ->
+    private val reader = RecordReader(db.data.map { data ->
         Records(data[options]?.let(Json::preferences) ?: Preferences(),
             data[collection]?.let(Json::catalog) ?: Catalog(), data[captured], true)
-    }.catch { error.value = true }.flowOn(Dispatchers.IO)
-        .stateIn(scope, SharingStarted.Eagerly, Records())
+    }.flowOn(Dispatchers.IO),scope)
+    val state = reader.state
 
-    suspend fun ready() = state.first { it.ready }
+    suspend fun ready() = reader.ready()
+    fun retry() = reader.retry()
     suspend fun preferences(edit: (Preferences) -> Preferences) {
         db.edit { it[options] = Json.encode(edit(it[options]?.let(Json::preferences) ?: Preferences())) }
     }

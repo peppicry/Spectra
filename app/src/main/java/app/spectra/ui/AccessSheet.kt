@@ -232,6 +232,7 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
                 adjusting -> s(R.string.access_wait)
                 verifying || display.inspecting -> s(R.string.access_check)
                 c.busy -> s(R.string.access_connecting)
+                c.recoveryPending -> s(R.string.recovery_pending)
                 !c.online -> s(R.string.access_read_off)
                 skipped -> s(R.string.access_wait)
                 checkedAt == null || checkedAt != display.checkedAt -> s(R.string.access_read_only)
@@ -240,7 +241,7 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
             },Modifier.fillMaxWidth().testTag("compatibilityResult"),style=MaterialTheme.typography.bodySmall,
                 color=cs.onSurfaceVariant,textAlign=TextAlign.Center)
             TextButton({ pulse(); diagnostics() },Modifier.fillMaxWidth().heightIn(min=48.dp),
-                enabled=!running && !display.inspecting) {
+                enabled=ready) {
                 Text(s(R.string.open_diagnostics))
                 Glyph(R.drawable.ic_chevron_right,modifier=Modifier.size(18.dp))
             }

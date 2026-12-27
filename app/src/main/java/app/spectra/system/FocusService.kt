@@ -35,12 +35,12 @@ class FocusService : AccessibilityService() {
         connected.value = true
         observing?.cancel()
         observing = app.launchIO {
-            app.repo.ready()
+            app.repo.state.first { it.ready }
             if (app.repo.state.value.prefs.automation) app.start(false)
             combine(app.repo.state, app.controller.state.map {
                 it.connection.online && !it.connection.busy && it.identified != null &&
                     it.connection.write != Write.REFUSED
-            }.distinctUntilChanged()) { data, ready -> Triple(data.prefs, data.catalog, ready) }
+            }.distinctUntilChanged()) { data, ready -> Triple(data.prefs, data.catalog, ready && data.ready) }
                 .distinctUntilChangedBy { (p, catalog, ready) ->
                     listOf(p.automation, p.exit, p.lock, p.settleMs, catalog, ready)
                 }.collect { (prefs, _, ready) ->

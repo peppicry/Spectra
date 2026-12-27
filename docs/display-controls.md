@@ -1,8 +1,8 @@
-# Display controls in Spectra 0.4.0
+# Display controls in Spectra
 
 ## What each connection can do
 
-With **Shizuku running as System**, open **Home → Screen colors**. Leave **Real-time adjustment** off while you set up the colors. Tap **Test on screen**, then tap **Keep** within 12 seconds. You can also try the effect on a single photo in **Lab** and choose **Edit screen colors** to copy it over.
+With **Shizuku running as System**, open **Home → Screen colors**. Leave **Live preview** off while you set up the colors. Tap **Test on screen**, then tap **Keep** within 12 seconds. You can also try the effect on a single photo in **Lab** and choose **Edit screen colors** to copy it over.
 
 With **Shizuku running as the ADB shell**, the saturation slider runs from grayscale to the current base value. **Home → Android filters** shows the settings available on your phone. Android keeps the settings you confirm, even when you switch profiles.
 
@@ -25,7 +25,7 @@ If whites look green, move **Tint** toward magenta. If dark areas are hard to se
 
 The [Android color service](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/display/color/ColorDisplayService.java) combines multiple [display transforms](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/master/services/core/java/com/android/server/display/color/DisplayTransformManager.java). [SurfaceFlinger](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/surfaceflinger/SurfaceFlinger.cpp#6458) accepts a 4 × 4 matrix in column order. Spectra checks all 16 entries, including the offset column, against its prediction. The calculation preserves the device’s existing saturation and Extra dim factor. For hue we use the [W3C hue rotation coefficients](https://www.w3.org/TR/filter-effects-1/#feColorMatrixElement).
 
-A physical test with Shizuku and UID 1000 covered 21 temporary changes. Every change matched the expected matrix and every restore matched the starting matrix. The [regression tests](../app/src/test/java/app/spectra/ColorEditsTest.kt) use readings from those trials. The 12-second timer runs in Spectra. A forced stop or a lost connection can delay recovery until the next authorized connection.
+A physical test with Shizuku and UID 1000 covered 21 temporary changes. Every change matched the expected matrix and every restore matched the starting matrix. The [regression tests](../app/src/test/java/app/spectra/ColorEditsTest.kt) use readings from those trials. A forced stop or a lost connection can [delay recovery](implementation.md#interrupted-changes) until the next authorized connection.
 
 On UID 2000, [Android’s shell commands](https://android.googlesource.com/platform/frameworks/base/%2B/d89039534ac6/services/core/java/com/android/server/display/color/ColorDisplayShellCommand.java#106) allowed saturation changes. The compositor refused a direct matrix request. We verified grayscale, Extra dim, inversion and combinations using display readback. A transition was still in progress at 1.2 seconds. Spectra now waits for the predicted result before reporting a mismatch.
 

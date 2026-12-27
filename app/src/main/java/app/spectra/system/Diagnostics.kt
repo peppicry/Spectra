@@ -53,8 +53,7 @@ fun DisplayState.capabilities(accessibility: Boolean): Capabilities {
     val restore = if (previous == null) Check.UNAVAILABLE else evidence(previousRestore)
     val automation = when {
         !accessibility || !c.usable || read != Check.AVAILABLE -> Check.UNAVAILABLE
-        c.write == Write.REFUSED -> Check.FAILED
-        else -> Check.AVAILABLE
+        else -> write
     }
     return Capabilities(service,permission,read,write,restore,automation)
 }

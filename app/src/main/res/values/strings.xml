@@ -26,6 +26,8 @@
     <string name="ok">OK</string>
     <string name="standard">Default profile</string>
     <string name="error_data">Could not read or save data</string>
+    <string name="retry_storage">Try again</string>
+    <string name="recovery_pending">Screen colors still need to be restored. Reconnect with the same access you used for the adjustment.</string>
     <string name="preset0">Original</string>
     <string name="preset1">Vibrant</string>
     <string name="preset2">Gaming</string>
