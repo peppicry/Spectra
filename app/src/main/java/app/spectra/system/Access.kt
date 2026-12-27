@@ -24,6 +24,8 @@ interface Transport {
     suspend fun probe(): Connection
     suspend fun read(): Reading
     suspend fun send(value: Int)
+    // Called only if a diagnostic read failed. Never reconnect or request access here.
+    fun accessIssue(): Problem? = null
 }
 
 object Demo : Transport {
@@ -110,6 +112,12 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
         return c.copy(online = true, read = status)
     }
     private fun guard() = check(authorized() && Shizuku.getUid() == identity)
+    override fun accessIssue(): Problem? = when {
+        !Shizuku.pingBinder() -> Problem.NO_SERVICE
+        !authorized() -> Problem.PERMISSION
+        Shizuku.getUid() != identity -> Problem.LOST
+        else -> null
+    }
     override suspend fun read(): Reading {
         guard()
         return safely { MatrixReader.read(remote(dumpArgs, true)) } ?: Reading()

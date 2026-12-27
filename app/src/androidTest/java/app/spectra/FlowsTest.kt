@@ -1,14 +1,25 @@
 package app.spectra
 
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.spectra.domain.*
+import app.spectra.lab.ScreenColorEditor
+import app.spectra.system.ColorStatus
+import app.spectra.system.Connection
+import app.spectra.system.DisplayState
+import app.spectra.ui.AccessPanel
+import app.spectra.ui.ScreenColorsButton
+import app.spectra.ui.SpectraTheme
 import app.spectra.ui.scheme
 import app.spectra.ui.supportsDynamic
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import app.spectra.data.Records
 import app.spectra.ui.decimal
 import org.junit.*
@@ -108,6 +119,27 @@ class FlowsTest {
         rule.waitUntil(4000) { app.controller.state.value.confirmed == 100 }
     }
 
+    @Test fun homeContrastAndSaturationAreIndependent() {
+        Assume.assumeTrue(app.controller.state.value.connection.method == Access.DEMO)
+        val before = app.controller.state.value
+        tag("selectSaturation").assertIsSelected()
+        tag("selectContrast").performClick().assertIsSelected()
+        button(R.string.contrast_more).performClick()
+        tag("manual").performClick()
+        rule.onNode(hasSetTextAction()).performTextReplacement("1,25")
+        find(R.string.confirm_number).performClick()
+        tag("primaryFooter").performScrollTo().performClick()
+        tag("primaryFooter").assertIsNotEnabled()
+        tag("selectSaturation").performScrollTo().performClick().assertIsSelected()
+        button(R.string.increment).assertExists()
+        tag("selectContrast").assertTextContains(decimal(125,rule.activity.resources.configuration.locales[0]),
+            substring=true).performClick()
+        tag("secondaryFooter").performScrollTo().performClick()
+        tag("primaryFooter").performClick()
+        tag("screenColorButton").performScrollTo().assertIsDisplayed()
+        Assert.assertEquals(before,app.controller.state.value)
+    }
+
     @Test fun profileAndApps() {
         ready()
         open("PROFILES")
@@ -159,6 +191,166 @@ class FlowsTest {
         rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text(R.string.lab)))
         find(R.string.lab).performClick()
         find(R.string.lab_hint).assertIsDisplayed()
+    }
+
+    @Test fun homeBrandFitsBesideTheRealConnectionAndKeepsItsColors() {
+        val name = tag("spectraWordmark").assertIsDisplayed()
+            .assertContentDescriptionEquals(text(R.string.app_name))
+        val status = tag("connectionBadge").assertHasClickAction().assertIsDisplayed()
+        val brand = name.fetchSemanticsNode().boundsInRoot
+        val badge = status.fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue(brand.right <= badge.left || brand.bottom <= badge.top)
+        val pixels = name.captureToImage().toPixelMap()
+        var cyan = false
+        var lime = false
+        var violet = false
+        for (x in 0 until pixels.width / 4) for (y in 0 until pixels.height) {
+            val c = pixels[x,y]
+            cyan = cyan || (c.green > .7f && c.blue > .75f && c.red < .6f)
+            lime = lime || (c.red > .65f && c.green > .8f && c.blue < .55f)
+            violet = violet || (c.red > .55f && c.blue > .8f && c.green < .65f)
+        }
+        Assert.assertTrue("The launcher prism must stay multicolored", cyan && lime && violet)
+    }
+
+    @Test fun connectionAndDiagnosticsHaveSeparateScreens() {
+        val before = app.controller.state.value
+        val configured = app.repo.state.value.prefs.access
+        tag("connectionBadge").performClick()
+        tag("methodPicker").assertIsDisplayed().performClick()
+        tag("method_${configured.name}").assertIsSelected()
+        Access.entries.forEach { tag("method_${it.name}").assertExists() }
+        find(R.string.cancel).performClick()
+        tag("reconnect").performClick()
+        rule.waitUntil(15000) { app.controller.state.value.checkedAt != before.checkedAt &&
+            !app.controller.state.value.connection.busy }
+        if (app.controller.state.value.connection.online) {
+            tag("checkCompatibility").assertIsEnabled().performClick()
+            rule.waitUntil(15000) { !app.controller.state.value.inspecting }
+        } else {
+            tag("checkCompatibility").assertIsNotEnabled()
+            find(R.string.access_read_off).assertExists()
+        }
+        find(R.string.open_diagnostics).performScrollTo().performClick()
+        tag("diagnosticsScreen").assertExists()
+        tag("methodPicker").assertDoesNotExist()
+        button(R.string.diag_back).performClick()
+        open("SETTINGS")
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText(text(R.string.access)))
+        find(R.string.access).performClick()
+        tag("methodPicker").assertIsDisplayed()
+        tag("diagnosticsScreen").assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
+        rule.waitForIdle()
+        list.performScrollToNode(hasText(text(R.string.enable_automation)))
+        find(R.string.enable_automation).assertExists()
+        list.performScrollToNode(hasText(text(R.string.diagnostics)))
+        find(R.string.diagnostics).performClick()
+        tag("diagnosticsScreen").assertExists()
+        tag("methodPicker").assertDoesNotExist()
+        Assert.assertEquals(before.requested,app.controller.state.value.requested)
+        Assert.assertEquals(configured,app.repo.state.value.prefs.access)
+        button(R.string.diag_back).performClick()
+        find(R.string.diagnostics).assertIsDisplayed()
+    }
+
+    @Test fun systemAccessAllowsReadOnlyChecksAndSerializesTheButtons() {
+        val link = Connection(Access.SYSTEM,1000,true,read=Reading(130,Problem.NONE))
+        val state = MutableStateFlow(DisplayState(link,checkedAt=1L))
+        val checking = Job()
+        val reconnecting = Job()
+        var reads = 0
+        var connections = 0
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                SpectraTheme(Preferences(motion=false,haptics=false)) {
+                    AccessPanel(Access.AUTO,state,{},reconnect={ connections++; reconnecting },
+                        inspect={ reads++; checking },configure={ error("Unexpected change") },
+                        diagnostics={},dismiss={})
+                }
+            }
+        }
+        find(R.string.system_name).assertIsDisplayed()
+        find(R.string.auto).assertIsDisplayed()
+        rule.onNodeWithText("UID 1000").assertIsDisplayed()
+        val verify = tag("checkCompatibility")
+        val reconnect = tag("reconnect")
+        verify.assertIsEnabled().performClick()
+        verify.assertIsNotEnabled()
+        reconnect.assertIsNotEnabled()
+        rule.runOnIdle {
+            Assert.assertEquals(1,reads)
+            Assert.assertEquals(0,connections)
+            state.value = state.value.copy(checkedAt=2L)
+            checking.complete()
+        }
+        val number = decimal(130,rule.activity.resources.configuration.locales[0])
+        tag("compatibilityResult").assertTextEquals(rule.activity.getString(R.string.access_read_ok,number))
+        reconnect.assertIsEnabled().performClick()
+        reconnect.assertIsNotEnabled()
+        verify.assertIsNotEnabled()
+        rule.runOnIdle {
+            Assert.assertEquals(1,connections)
+            reconnecting.complete()
+        }
+        verify.assertIsEnabled()
+    }
+
+    @Test fun screenColorsBadgeDistinguishesConfirmedAndTemporaryColors() {
+        val link = Connection(Access.SYSTEM,1000,true,read=Reading(130,Problem.NONE),
+            colors=ColorStatus(tuning=Tuning(listOf(120,100,100,100)),matrix=true))
+        val state = androidx.compose.runtime.mutableStateOf(DisplayState(link))
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                SpectraTheme(Preferences()) {
+                    ScreenColorsButton(state.value,state.value.trialSeconds > 0) {}
+                }
+            }
+        }
+        val button = tag("screenColorButton")
+        button.assertIsEnabled().assertTextContains(text(R.string.screen_on))
+        rule.runOnIdle { state.value = state.value.copy(trialSeconds=12) }
+        button.assertIsNotEnabled().assertTextContains(text(R.string.screen_testing))
+        find(R.string.screen_on).assertDoesNotExist()
+        rule.runOnIdle { state.value = DisplayState(link.copy(online=false)) }
+        find(R.string.screen_testing).assertDoesNotExist()
+        find(R.string.screen_on).assertDoesNotExist()
+    }
+
+    @Test fun readOnlyDiagnosticsAndClipboard() {
+        val initialState = app.controller.state.value
+        open("SETTINGS")
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text(R.string.diagnostics)))
+        find(R.string.diagnostics).performClick()
+        rule.waitUntil(15000) { !app.controller.state.value.inspecting &&
+            app.controller.state.value.checkedAt != initialState.checkedAt }
+        val opened = app.controller.state.value.checkedAt
+        tag("diagnosticsRefresh").assertIsEnabled().performClick()
+        rule.waitUntil(15000) { !app.controller.state.value.inspecting &&
+            app.controller.state.value.checkedAt != opened }
+        if (initialState.connection.local) tag("diagnosticReading").assertTextEquals("—")
+        button(R.string.original).performScrollTo().performClick()
+        find(R.string.diag_original_info).assertIsDisplayed()
+        find(R.string.ok).performClick()
+        find(R.string.diag_manufacturer).assertDoesNotExist()
+        find(R.string.diag_technical).performScrollTo().performClick()
+        find(R.string.diag_manufacturer).assertExists()
+        find(R.string.diag_recent).performScrollTo().performClick()
+        find(R.string.diag_events_note).assertExists()
+        tag("copyDiagnostics").performScrollTo().performClick()
+        rule.waitForIdle()
+        val copy = rule.runOnIdle {
+            rule.activity.getSystemService(android.content.ClipboardManager::class.java)
+                .primaryClip?.getItemAt(0)?.text.toString()
+        }
+        Assert.assertTrue(copy.contains("Spectra — "+text(R.string.diagnostics)))
+        Assert.assertTrue(copy.contains(BuildConfig.VERSION_NAME))
+        Assert.assertTrue(copy.contains(text(R.string.diag_updated)))
+        Assert.assertFalse(copy.contains(text(R.string.diag_recent)))
+        Assert.assertFalse(copy.contains("app.spectra"))
+        Assert.assertEquals(initialState.requested,app.controller.state.value.requested)
+        Assert.assertEquals(initialState.previous,app.controller.state.value.previous)
     }
 
     @Test fun colorsCommitAndCancel() {
@@ -276,6 +468,62 @@ class FlowsTest {
         tag("secondaryFooter").performSemanticsAction(SemanticsActions.OnClick)
     }
 
+    @Test fun liveColorsKeepTheLastEditWhileTheDisplayIsBusy() {
+        val connection = Connection(Access.SYSTEM,1000,true,colors=ColorStatus(matrix=true))
+        val state = MutableStateFlow(DisplayState(connection))
+        val writes = mutableListOf<Tuning>()
+        val first = Job()
+        val records = Records(prefs=Preferences(motion=false,haptics=false))
+        fun complete(edit: Tuning) {
+            state.value = DisplayState(connection.copy(colors=ColorStatus(tuning=edit,matrix=true)),trialSeconds=12)
+        }
+        // Simulate a slow display. This test never contacts a real privileged service.
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                SpectraTheme(records.prefs) {
+                    ScreenColorEditor(state,LabSettings(),records,{ tuning ->
+                        writes += tuning
+                        if (writes.size == 1) {
+                            state.value = state.value.copy(applying=true)
+                            first
+                        } else {
+                            complete(tuning)
+                            Job().apply { complete() }
+                        }
+                    },{ Job().apply { complete() } },{})
+                }
+            }
+        }
+        val toggle = tag("liveScreenColors")
+        val top = toggle.assertIsOff().fetchSemanticsNode().boundsInRoot.top
+        find(R.string.edit_light).performScrollTo().performClick()
+        find(R.string.dim_help).performScrollTo().assertIsDisplayed()
+        for (hint in listOf(R.string.brightness_help,R.string.black_help,R.string.white_help))
+            find(hint).assertExists()
+        Assert.assertEquals(top,toggle.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top,1f)
+        val slider = button(R.string.extra_dim).performScrollTo()
+        fun dim(value: Float) = slider.performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+        dim(.25f)
+        rule.runOnIdle { Assert.assertTrue(writes.isEmpty()) }
+        toggle.performClick().assertIsOn()
+        rule.runOnIdle { Assert.assertEquals(20,writes.single().edits.dim) }
+        dim(.5f)
+        dim(.75f)
+        dim(0f)
+        tag("primaryFooter").assertIsNotEnabled()
+        rule.runOnIdle {
+            complete(writes.single())
+            first.complete()
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { Assert.assertEquals(listOf(20,0),writes.map { it.edits.dim }) }
+        tag("primaryFooter").assertIsEnabled()
+        toggle.performClick().assertIsOff()
+        dim(.5f)
+        rule.runOnIdle { Assert.assertEquals(2,writes.size) }
+        tag("primaryFooter").assertIsEnabled()
+    }
+
     @Test fun labNumbersAndFullscreen() {
         open("SETTINGS")
         val before = app.controller.state.value
@@ -289,9 +537,16 @@ class FlowsTest {
         input.performTextReplacement("2.01")
         find(R.string.confirm_number).assertIsNotEnabled()
         input.performTextReplacement("0,97")
-        find(R.string.confirm_number).performClick()
-        tag("primaryFooter").performClick()
+        find(R.string.confirm_number).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        val savedRed = red + decimal(97,rule.activity.resources.configuration.locales[0])
+        rule.onNodeWithContentDescription(savedRed).assertExists()
+        // The IME can still be resizing the sheet. Use the same button action as the matrix test.
+        tag("primaryFooter").assertIsEnabled().assertTextContains(text(R.string.close))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        find(R.string.lab_hint).assertDoesNotExist()
         rule.waitUntil(6000) { app.repo.state.value.prefs.lab.levels[1] == 97 }
+        openLab()
+        rule.onNodeWithContentDescription(savedRed).performScrollTo().assertIsDisplayed()
         Assert.assertEquals(before.requested,app.controller.state.value.requested)
         Assert.assertEquals(before.selected,app.controller.state.value.selected)
     }

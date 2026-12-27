@@ -12,6 +12,17 @@ import org.junit.Test
 class ColorEditsTest {
     private val base = DisplayBase(120,.8680144f)
 
+    @Test fun changingContrastPreservesGainsMatrixAndEffects() {
+        val colors = Tuning(listOf(112,91,104,97),identity.toMutableList().apply { set(2,.05f) },
+            ColorEdits(warmth=25,black=15,effect=Effect.CINEMA))
+        val adjusted = colors.withContrast(137)
+        assertEquals(listOf(137,91,104,97),adjusted.levels)
+        assertEquals(colors,adjusted.withContrast(112))
+        assertEquals(colors.edits,adjusted.edits)
+        assertEquals(colors.mix,adjusted.mix)
+        assertFalse(colors.withContrast(0).readable())
+    }
+
     @Test fun physicalReadbacks() {
         // Independent, single-effect probes with Extra dim and saturation already applied.
         fun checkDisplay(tuning: Tuning, reading: String) {

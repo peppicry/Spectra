@@ -268,6 +268,61 @@ class ColorPipelineTest {
         assertNull(j.owned)
     }
 
+    @Test fun diagnosticsLeaveConfirmedColorsAndPendingRecoveryAlone() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.preview(red))
+        assertFalse(ctrl.inspect())
+        assertTrue(ctrl.endTrial(true))
+        val before = port.config
+        val count = port.matrices
+        assertTrue(ctrl.inspect())
+        assertEquals(Check.UNTESTED,ctrl.state.value.capabilities(true).write)
+        assertEquals(before,journal.owned)
+        assertEquals(before,port.config)
+        assertEquals(count,port.matrices)
+        assertEquals(0,port.direct)
+
+        val shell = Port(2000)
+        val store = Journal()
+        val shellCtrl = DisplayController(backgroundScope,{},{},store){shell}
+        shellCtrl.connect(Access.SHIZUKU)
+        val pending = NativeTrial(shell.native.copy(level=16),shell.native,shell.config)
+        store.pendingNative = pending
+        assertTrue(shellCtrl.inspect())
+        assertEquals(pending,store.pendingNative)
+        assertEquals(pending.test,shell.native)
+        assertEquals(0,shell.shell)
+    }
+
+    @Test fun liveEditsRefreshTheTimerAndCancelToTheOriginalColors() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.preview(red))
+        assertTrue(ctrl.endTrial(true))
+        val initial = port.config
+        val contrast = Tuning(listOf(200,100,100,100))
+        assertTrue(ctrl.preview(contrast))
+        advanceTimeBy(11000)
+        assertTrue(ctrl.preview(Tuning()))
+        assertEquals(12,ctrl.state.value.trialSeconds)
+        advanceTimeBy(2000)
+        assertTrue(port.config.tuning.neutral)
+        advanceTimeBy(11000)
+        assertEquals(initial,port.config)
+        assertNull(journal.trialBase)
+        assertTrue(ctrl.preview(Tuning()))
+        assertTrue(ctrl.preview(contrast))
+        assertTrue(ctrl.endTrial(false))
+        assertEquals(initial,port.config)
+        assertFalse(journal.approved(contrast))
+        assertEquals(0,port.direct)
+    }
+
     @Test fun interruptedResetRestoresPreviouslyConfirmedColors() = runTest {
         val port = Port()
         val journal = Journal()

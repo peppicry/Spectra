@@ -127,7 +127,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         )
     }
 
-    private fun parse(text: String, info: TintReport?, gain: Float?): Reading {
+    private fun parse(text: String, info: TintReport?, gain: Float?, inspecting: Boolean = false): Reading {
         val raw = MatrixReader.raw(text)
         val saved = journal.owned
         if (saved != null && saved.matches(raw) && gain == saved.base.dim &&
@@ -146,7 +146,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             else -> null
         }
         // Never reconstruct the OS matrix by copying the composite readback.
-        if (saved != null && clean != null && !saved.matches(raw)) {
+        if (!inspecting && saved != null && clean != null && !saved.matches(raw)) {
             journal.owned = null
             journal.trialBase = null
         }
@@ -162,6 +162,16 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         val gain = dim(info)
         val text = safely { port.query(ColorRequest.Screen) }.orEmpty()
         return parse(text,info,gain)
+    }
+
+    // A diagnostic read must never recover a pending trial or edit the recovery journal.
+    override fun accessIssue() = device.accessIssue()
+
+    suspend fun inspect(): Reading {
+        if (shell) native = safely { nativeState() }
+        val info = report()
+        val gain = dim(info)
+        return parse(port.query(ColorRequest.Screen),info,gain,inspecting=true)
     }
 
     private suspend fun verify(target: Composition): Boolean {

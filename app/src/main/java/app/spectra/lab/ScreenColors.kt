@@ -3,23 +3,31 @@ package app.spectra.lab
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.spectra.MainModel
 import app.spectra.R
 import app.spectra.data.Records
 import app.spectra.domain.*
 import app.spectra.problemMessage
+import app.spectra.system.DisplayState
 import app.spectra.ui.*
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 @Composable
@@ -31,15 +39,23 @@ fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: ()
             return
         }
     }
+    val initial = remember { if (fromLab) model.screenDraft ?: records.prefs.lab else display.colors.tuning.lab() }
+    ScreenColorEditor(model.display, initial, records, model::preview, model::endTrial, close)
+}
+
+@Composable
+internal fun ScreenColorEditor(
+    state: StateFlow<DisplayState>, initial: LabSettings, records: Records,
+    preview: (Tuning) -> Job, endTrial: (Boolean) -> Job, close: () -> Unit
+) {
+    val display by state.collectAsStateWithLifecycle()
     val current = display.colors.tuning
-    val initial = remember { if (fromLab) model.screenDraft ?: records.prefs.lab else current.lab() }
     var levels by rememberSaveable { mutableStateOf(initial.levels) }
     var cells by rememberSaveable { mutableStateOf(initial.cells) }
     var custom by rememberSaveable { mutableStateOf(initial.matrix) }
     var edits by rememberSaveable { mutableStateOf(initial.edits) }
     var reset by remember { mutableIntStateOf(0) }
     var live by remember { mutableStateOf(false) }
-    var revision by remember { mutableIntStateOf(0) }
     var profiles by remember { mutableStateOf(false) }
     val coefficient = remember(cells) { cells.map(LabSettings::coefficient) }
     val draft = remember(levels,coefficient,custom,edits) {
@@ -51,40 +67,53 @@ fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: ()
     val pending = draft != current
     val valid = draft?.readable() == true
     val scope = rememberCoroutineScope()
-    val saved = records.catalog.profiles.filter { it.tuning != null }
+    val saved = remember(records.catalog) { records.catalog.profiles.filter { it.tuning != null } }
     var previouslyActive by remember { mutableStateOf(false) }
     var finishing by remember { mutableStateOf(false) }
+    val sending = liveColorPreview(state,live && canWrite && !finishing && display.issue == Problem.NONE,
+        draft.takeIf { valid },preview)
     fun load(lab: LabSettings) {
         levels = lab.levels
         cells = lab.cells
         custom = lab.matrix
         edits = lab.edits
         reset++
-        revision++
     }
     fun dismiss() {
         live = false
-        if (active || display.applying) model.endTrial(false)
+        if (active || display.applying || sending) endTrial(false)
         close()
     }
-    LaunchedEffect(active) {
-        if (previouslyActive && !active && !finishing) live = false
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { live = false }
+    LaunchedEffect(active,canWrite,display.issue) {
+        if ((previouslyActive && !active) || !canWrite || display.issue != Problem.NONE) live = false
         previouslyActive = active
-    }
-    // Slider positions are local and immediate. Only one verified write can run at a time.
-    LaunchedEffect(live,revision,display.applying) {
-        if (!live || !valid || !pending || !canWrite || display.applying || finishing ||
-            display.issue != Problem.NONE) return@LaunchedEffect
-        delay(160)
-        model.preview(requireNotNull(draft))
     }
     ModalBottomSheet(onDismissRequest = { dismiss() },sheetState = fullSheetState()) {
         val focus = LocalFocusManager.current
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).imePadding()) {
-            Text(s(R.string.screen_colors),style = MaterialTheme.typography.headlineSmall)
+            val pulse = feedback()
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
+                itemVerticalAlignment=Alignment.CenterVertically) {
+                Text(s(R.string.screen_colors),Modifier.padding(end=8.dp),style=MaterialTheme.typography.headlineSmall)
+                if (canWrite) {
+                    val enabled = !finishing && (live || (!display.applying && display.issue == Problem.NONE))
+                    Row(Modifier.heightIn(min=48.dp).testTag("liveScreenColors")
+                        .toggleable(live,enabled,Role.Switch) { pulse(); live=it },
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text(s(R.string.screen_live),style=MaterialTheme.typography.labelLarge,
+                            color=if (live) cs.primary else cs.onSurfaceVariant)
+                        Switch(live,null,enabled=enabled)
+                    }
+                }
+            }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(s(if (canWrite) R.string.trial_help else R.string.matrix_needed),
+                Text(s(when {
+                    !canWrite -> R.string.matrix_needed
+                    live -> R.string.screen_live_help
+                    else -> R.string.trial_help
+                }),
                     Modifier.padding(vertical=6.dp),color=cs.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
                 val saturation = display.current ?: 100
                 // Once the display has a transform, applying the local filter too would double it.
@@ -92,12 +121,11 @@ fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: ()
                     if (current.neutral && draft != null) ColorMatrix(edits.matrix(draft.levels,draft.mix)) else null
                 }
                 Preview(saturation,saturation,Modifier.heightIn(max=160.dp),extra=simulated,compact=true)
-                if (!current.neutral && pending) Text(s(R.string.active_preview),
+                if (!live && !current.neutral && pending) Text(s(R.string.active_preview),
                     color=cs.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
-                if (canWrite) Toggle(R.string.live,live) { live=it }
                 ColorFields(levels,cells,custom,coefficient,reset,
-                    { levels=it;revision++ },{ cells=it;revision++ },{ custom=it;revision++ })
-                MoreColors(edits) { edits=it; revision++ }
+                    { levels=it },{ cells=it },{ custom=it })
+                MoreColors(edits) { edits=it }
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ load(records.prefs.lab) }) {
                         Glyph(R.drawable.ic_science,modifier=Modifier.size(18.dp))
@@ -123,7 +151,9 @@ fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: ()
                     Text(s(R.string.screen_reset))
                 }
             }
-            if (display.applying) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Box(Modifier.fillMaxWidth().height(4.dp)) {
+                if (display.applying && !live) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             val issue = when {
                 !valid && draft != null -> R.string.unsafe_tuning
                 display.issue != Problem.NONE -> problemMessage(display.issue)
@@ -134,19 +164,41 @@ fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: ()
             if (active) Text(s(R.string.trial_note,display.trialSeconds),
                 Modifier.testTag("trialTimer"),color=cs.primary,style=MaterialTheme.typography.titleSmall)
             val keep = active && !pending
-            FooterActions(if (active) R.string.cancel else R.string.close,
-                if (keep) R.string.keep_screen else R.string.screen_trial,{ dismiss() },{
+            FooterActions(if (active || sending || display.applying) R.string.cancel else R.string.close,
+                if (live || keep) R.string.keep_screen else R.string.screen_trial,{ dismiss() },{
                     focus.clearFocus()
                     if (keep) {
                         finishing = true
                         live = false
                         scope.launch {
-                            model.endTrial(true).join()
-                            if (model.display.value.issue == Problem.NONE) close()
+                            endTrial(true).join()
+                            if (state.value.issue == Problem.NONE) close()
                             else finishing = false
                         }
-                    } else draft?.let { model.preview(it) }
-                }, primaryEnabled=canWrite && !finishing && !display.applying && valid && (keep || pending))
+                    } else draft?.let { preview(it) }
+                }, secondaryEnabled=!finishing, primaryEnabled=canWrite && !finishing && !sending &&
+                    !display.applying && valid && (keep || (!live && pending)))
         }
     }
+}
+
+// Keep only the latest draft while Android verifies a write, even if it returns to neutral.
+@Composable
+internal fun liveColorPreview(
+    state: StateFlow<DisplayState>, enabled: Boolean, draft: Tuning?, preview: (Tuning) -> Job
+): Boolean {
+    var sending by remember { mutableStateOf(false) }
+    val latest by rememberUpdatedState(draft.takeIf { enabled })
+    val submit by rememberUpdatedState(preview)
+    LaunchedEffect(state,enabled) {
+        if (!enabled) return@LaunchedEffect
+        snapshotFlow { latest }.conflate().collect { target ->
+            val now = state.value
+            if (target == null || target != latest || target == now.colors.tuning || now.applying ||
+                !now.connection.usable || !now.colors.matrix || now.issue != Problem.NONE) return@collect
+            sending = true
+            try { submit(target).join() } finally { sending = false }
+        }
+    }
+    return sending
 }

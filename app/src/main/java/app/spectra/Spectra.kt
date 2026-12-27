@@ -68,9 +68,16 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     val notices = app.notices
     val draft = MutableStateFlow<Preferences?>(null)
     var screenDraft: LabSettings? = null
+    private val reconnecting = java.util.concurrent.atomic.AtomicBoolean()
     fun refresh(tryRoot: Boolean = false) = app.launchIO {
-        app.controller.connect(app.repo.ready().prefs.access, tryRoot)
+        if (!reconnecting.compareAndSet(false,true)) return@launchIO
+        try {
+            val current = display.value
+            if (!current.connection.busy && !current.inspecting && !current.applying && current.trialSeconds == 0)
+                app.controller.connect(app.repo.ready().prefs.access, tryRoot)
+        } finally { reconnecting.set(false) }
     }
+    fun inspect() = app.launchIO { app.controller.inspect() }
     fun request() {
         runCatching { Shizuku.requestPermission(11) }.onFailure { refresh() }
     }
@@ -93,11 +100,20 @@ class MainModel(application: Application) : AndroidViewModel(application) {
             notices.tryEmit(if (display.value.connection.local) R.string.demo_applied else R.string.applied)
         } else notices.tryEmit(problemMessage(display.value.issue))
     }
+    // Close or background can arrive before the first write has started its timer.
+    private var previewJob: Job? = null
     fun preview(tuning: Tuning) = app.launchIO {
         if (!app.controller.preview(tuning)) notices.tryEmit(problemMessage(display.value.issue))
+    }.also { previewJob = it }
+    fun endTrial(keep: Boolean): Job {
+        val write = previewJob
+        return app.launchIO {
+            write?.join()
+            if (!app.controller.endTrial(keep)) notices.tryEmit(problemMessage(display.value.issue))
+        }
     }
-    fun endTrial(keep: Boolean) = app.launchIO {
-        if (!app.controller.endTrial(keep)) notices.tryEmit(problemMessage(display.value.issue))
+    fun cancelTrialOnStop() {
+        if (display.value.trialSeconds > 0 || previewJob?.isActive == true) endTrial(false)
     }
     fun previewNative(options: app.spectra.system.NativeColors) = app.launchIO {
         if (!app.controller.previewNative(options)) notices.tryEmit(problemMessage(display.value.issue))

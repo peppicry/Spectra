@@ -13,7 +13,9 @@ data class DisplayState(
     val selected: Int = 100, val requested: Int? = null, val confirmed: Int? = null,
     val previous: Int? = null, val active: String? = null, val applying: Boolean = false,
     val issue: Problem = Problem.NONE, val uncertain: Int? = null,
-    val trialSeconds: Int = 0
+    val trialSeconds: Int = 0,
+    val inspecting: Boolean = false, val checkedAt: Long? = null,
+    val saturationWrite: Write = Write.UNKNOWN, val previousRestore: Write = Write.UNKNOWN
 ) {
     val identified get() = connection.read.value
     val current get() = if (connection.local) confirmed ?: 100 else identified ?: uncertain ?: confirmed
@@ -38,6 +40,12 @@ class DisplayController(
 ) {
     private val changes = MutableStateFlow(DisplayState())
     val state = changes.asStateFlow()
+    private val history = MutableStateFlow<List<DisplayEvent>>(emptyList())
+    val events = history.asStateFlow()
+    private fun record(kind: EventKind, value: Int? = null) {
+        val event = DisplayEvent(System.currentTimeMillis(),kind,value)
+        history.update { listOf(event) + it.take(19) }
+    }
     private val lock = Mutex()
     private val generation = AtomicLong()
     private val sequence = AtomicLong()
@@ -73,10 +81,51 @@ class DisplayController(
         sequence.incrementAndGet()
         changes.update { it.copy(connection = it.connection.copy(online = false, busy = false,
             read = Reading(), write = Write.UNKNOWN, problem = Problem.LOST), applying = false,
-            active = null, issue = Problem.LOST, trialSeconds = 0) }
+            active = null, issue = Problem.LOST, trialSeconds = 0, inspecting = false,
+            saturationWrite = Write.UNKNOWN, previousRestore = Write.UNKNOWN) }
+        record(EventKind.LOST)
+    }
+
+    /** Read only the active transport. In particular, never start su or a recovery from demo mode. */
+    suspend fun inspect(): Boolean {
+        if (!lock.tryLock()) return false
+        val epoch = generation.get()
+        try {
+            val old = state.value
+            val link = old.connection
+            if (link.busy || old.applying || old.trialSeconds > 0) return false
+            changes.update { it.copy(inspecting = true) }
+            val result = if (link.online && !link.local) safely {
+                pipeline?.inspect() ?: transport.read()
+            } else null
+            val read = result ?: Reading()
+            val lost = if (link.online && read.value == null) safely { transport.accessIssue() } else null
+            if (generation.get() != epoch) return false
+            val actual = when {
+                lost != null -> Connection(link.method,problem=lost,canRequest=lost == Problem.PERMISSION)
+                result != null -> link.observed(read)
+                else -> link.copy(read=read)
+            }
+            changes.update {
+                if (generation.get() != epoch) return@update it
+                val follow = it.selected == old.identified && read.value != null
+                it.copy(connection=actual, checkedAt=System.currentTimeMillis(),
+                    active=it.active.takeIf { lost == null },
+                    saturationWrite=if (lost != null) Write.UNKNOWN else it.saturationWrite,
+                    previousRestore=if (lost != null) Write.UNKNOWN else it.previousRestore,
+                    selected=if (follow) requireNotNull(read.value) else it.selected)
+            }
+            if (lost != null) record(EventKind.LOST)
+            if (link.online && read.value == null) record(EventKind.READ_FAILED)
+            return read.value != null
+        } finally {
+            changes.update { it.copy(inspecting=false) }
+            lock.unlock()
+        }
     }
 
     suspend fun connect(mode: Access, tryRoot: Boolean = false) {
+        if (state.value.checkedAt != null) record(EventKind.RECONNECT)
         val reuseRoot = state.value.connection.let { it.online && it.method == Access.ROOT }
         val epoch = generation.incrementAndGet()
         sequence.incrementAndGet()
@@ -120,8 +169,17 @@ class DisplayController(
                     && old.selected != old.current) old.selected else found.read.value ?: old.selected),
                     confirmed = old.confirmed.takeIf { same }, previous = old.previous.takeIf { same },
                     active = old.active.takeIf { keep }, requested = old.requested.takeIf { same },
-                    uncertain = old.uncertain.takeIf { same && found.read.value == null })
+                    uncertain = old.uncertain.takeIf { same && found.read.value == null },
+                    checkedAt = System.currentTimeMillis(),
+                    saturationWrite = if (same && found.online) old.saturationWrite else Write.UNKNOWN,
+                    previousRestore = if (same && found.online) old.previousRestore else Write.UNKNOWN)
             }
+            record(when {
+                found.online -> EventKind.CONNECTED
+                found.local && found.problem == Problem.NONE -> EventKind.DEMO
+                else -> EventKind.OFFLINE
+            })
+            if (found.online && found.read.value == null) record(EventKind.READ_FAILED)
         }
     }
 
@@ -161,6 +219,13 @@ class DisplayController(
         val old = state.value
         val link = old.connection
         if (!link.usable || generation.get() != epoch || trialOrigin != null || journal?.pendingNative != null) return false
+        var attempted = false
+        fun writeEvidence(result: Write) {
+            if (!attempted || generation.get() != epoch) return
+            changes.update { it.copy(saturationWrite=result,
+                previousRestore=if (old.previous == value) result else it.previousRestore) }
+            record(if (result == Write.VERIFIED) EventKind.CONFIRMED else EventKind.WRITE_FAILED,value)
+        }
         changes.update { it.copy(applying = true, requested = value, issue = Problem.NONE) }
         try {
             val before = if (link.local) Reading(old.current, Problem.NONE) else transport.read()
@@ -183,6 +248,10 @@ class DisplayController(
             val changed = before.value != value
             if (adjust) pipeline!!.setTuning(requireNotNull(tuning))
             try {
+                if (changed && !link.local) {
+                    attempted = true
+                    record(EventKind.REQUESTED,value)
+                }
                 if (changed || link.local) transport.send(value)
             } catch (e: Exception) {
                 if (adjust) safely { pipeline!!.setTuning(updated.colors.tuning) }
@@ -212,10 +281,15 @@ class DisplayController(
                 uncertain = value.takeIf { status == Write.UNVERIFIED },
                 previous = (baseline ?: before.value)?.takeIf { v -> v != value } ?: old.previous,
                 active = profile.takeIf { success }, issue = issue) }
-            if (profile != null && success) onApplied(profile)
+            writeEvidence(status)
+            if (profile != null && success) {
+                if (expected != null) record(EventKind.AUTOMATION)
+                onApplied(profile)
+            }
             if (!success) stopRealtime()
             return success
         } catch (e: ColorFailure) {
+            writeEvidence(Write.REFUSED)
             val observed = safely { transport.read() } ?: Reading()
             changes.update { it.copy(connection = link.observed(observed),issue=e.reason, active=null) }
             stopRealtime()
@@ -224,6 +298,7 @@ class DisplayController(
             throw e
         } catch (_: Exception) {
             if (generation.get() == epoch) {
+                writeEvidence(Write.REFUSED)
                 stopRealtime()
                 changes.update { it.copy(connection = link.copy(online = false, write = Write.REFUSED,
                     problem = Problem.DENIED, read = Reading()), active = null, issue = Problem.DENIED) }

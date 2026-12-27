@@ -4,6 +4,7 @@ package app.spectra.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -11,6 +12,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -20,6 +28,25 @@ import app.spectra.R
 enum class Page(val label: Int, val icon: Int) {
     HOME(R.string.home, R.drawable.ic_tune), PROFILES(R.string.profiles, R.drawable.ic_layers),
     APPS(R.string.apps, R.drawable.ic_apps), SETTINGS(R.string.settings, R.drawable.ic_settings)
+}
+
+@Composable
+internal fun SpectraWordmark() {
+    val name = s(R.string.app_name)
+    val prism = painterResource(R.drawable.prism)
+    val letters = painterResource(R.drawable.spectra_wordmark)
+    val ink = ColorFilter.tint(cs.onSurface)
+    Canvas(Modifier.padding(end=8.dp).width(184.dp).aspectRatio(616f / 122f)
+        .testTag("spectraWordmark").semantics { contentDescription = name; heading() }) {
+        val unit = size.width / 616f
+        // Remove the transparent launcher margins. Keep the two shapes on one shared scale.
+        translate(-67f * unit,-67f * unit) {
+            with(prism) { draw(Size(268f * unit,268f * unit)) }
+        }
+        translate(155f * unit,19f * unit) {
+            with(letters) { draw(Size(461f * unit,103f * unit),colorFilter=ink) }
+        }
+    }
 }
 
 @Composable
@@ -55,7 +82,10 @@ fun Navigation(current: Page, navigate: (Page) -> Unit, snackbar: SnackbarHostSt
                 val colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background,
                     scrolledContainerColor = cs.surface)
                 if (current == Page.HOME || short) {
-                    TopAppBar(title = { Text(s(title), style = MaterialTheme.typography.headlineSmall) },
+                    TopAppBar(title = {
+                        if (current == Page.HOME) SpectraWordmark()
+                        else Text(s(title), style = MaterialTheme.typography.headlineSmall)
+                    },
                         colors = colors, actions = actions)
                 } else {
                     LargeTopAppBar(title = { Text(s(title), style = MaterialTheme.typography.headlineMedium) },

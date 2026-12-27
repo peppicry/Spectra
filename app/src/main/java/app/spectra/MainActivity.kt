@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalResources
@@ -62,32 +63,37 @@ class MainActivity : AppCompatActivity() {
                     LaunchedEffect(Unit) {
                         model.notices.collectLatest { snackbar.showSnackbar(ctx.getString(it)) }
                     }
-                    Navigation(page, { page = it }, snackbar, actions = {
-                        if (page == Page.HOME) {
-                            if (inlineStatus()) {
-                                val display by model.display.collectAsStateWithLifecycle()
-                                ConnectionBadge(display.connection) { sheet = "access" }
-                            } else Action(R.drawable.ic_link, R.string.access_detail) { sheet = "access" }
-                            Box {
-                                Action(R.drawable.ic_more_vert, R.string.more) { menu = true }
-                                DropdownMenu(menu, { menu = false }) {
-                                    DropdownMenuItem({ Text(s(R.string.appearance)) }, { menu = false; sheet = "appearance" })
-                                    DropdownMenuItem({ Text(s(R.string.reconnect)) }, { menu = false; model.refresh(true) })
-                                    DropdownMenuItem({ Text(s(R.string.settings)) }, { menu = false; page = Page.SETTINGS })
+                    val pages = rememberSaveableStateHolder()
+                    if (sheet == "diagnostics") {
+                        DiagnosticsScreen(model,records) { sheet = "" }
+                    } else pages.SaveableStateProvider("main") {
+                        Navigation(page, { page = it }, snackbar, actions = {
+                            if (page == Page.HOME) {
+                                if (inlineStatus()) {
+                                    val display by model.display.collectAsStateWithLifecycle()
+                                    ConnectionBadge(display.connection) { sheet = "access" }
+                                } else Action(R.drawable.ic_link, R.string.access_detail) { sheet = "access" }
+                                Box {
+                                    Action(R.drawable.ic_more_vert, R.string.more) { menu = true }
+                                    DropdownMenu(menu, { menu = false }) {
+                                        DropdownMenuItem({ Text(s(R.string.appearance)) }, { menu = false; sheet = "appearance" })
+                                        DropdownMenuItem({ Text(s(R.string.reconnect)) }, { menu = false; model.refresh(true) })
+                                        DropdownMenuItem({ Text(s(R.string.settings)) }, { menu = false; page = Page.SETTINGS })
+                                    }
                                 }
                             }
-                        }
-                    }) { current, expanded ->
-                        when (current) {
-                            Page.HOME -> Home(model,records,expanded,{ sheet = "screen" }) { sheet = "access" }
-                            Page.PROFILES -> Profiles(model,records.catalog,snackbar) { assign = it; page = Page.APPS }
-                            Page.APPS -> Apps(model,records,assign) { assign = null }
-                            Page.SETTINGS -> SettingsScreen(model,records,{ sheet = "access" },
-                                { sheet = "appearance" },{ sheet = "lab" },{ sheet = "updates" })
+                        }) { current, expanded ->
+                            when (current) {
+                                Page.HOME -> Home(model,records,expanded,{ sheet = "screen" }) { sheet = "access" }
+                                Page.PROFILES -> Profiles(model,records.catalog,snackbar) { assign = it; page = Page.APPS }
+                                Page.APPS -> Apps(model,records,assign) { assign = null }
+                                Page.SETTINGS -> SettingsScreen(model,records,{ sheet = "access" },{ sheet = "diagnostics" },
+                                    { sheet = "appearance" },{ sheet = "lab" },{ sheet = "updates" })
+                            }
                         }
                     }
                     when (sheet) {
-                        "access" -> AccessSheet(model) { sheet = "" }
+                        "access" -> AccessSheet(model,{ sheet = "diagnostics" }) { sheet = "" }
                         "updates" -> UpdateSheet(model, records.prefs.updates) { sheet = "" }
                         "screen", "fromLab" -> app.spectra.lab.ScreenColors(model,records,sheet == "fromLab") { sheet = "" }
                         "lab" -> {
@@ -117,6 +123,6 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onStop() {
         super.onStop()
-        if (model.display.value.trialSeconds > 0) model.endTrial(false)
+        model.cancelTrialOnStop()
     }
 }

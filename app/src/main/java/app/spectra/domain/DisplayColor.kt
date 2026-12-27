@@ -11,6 +11,7 @@ data class Tuning(val levels: List<Int> = List(4) { 100 }, val mix: List<Float> 
         require(mix.size == 9 && mix.all { it in -2f..2f })
     }
     val neutral get() = levels.all { it == 100 } && mix == identity && edits.neutral
+    fun withContrast(value: Int) = copy(levels = listOf(value) + levels.drop(1))
     fun lab() = LabSettings(levels, mix != identity, mix.map {
         java.math.BigDecimal(it.toString()).stripTrailingZeros().toPlainString().let { numeric ->
             if (numeric.length <= 6) numeric else numeric.replaceFirst("0.",".")

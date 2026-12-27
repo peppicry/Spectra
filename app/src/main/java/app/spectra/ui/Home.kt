@@ -13,7 +13,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.spectra.MainModel
@@ -29,7 +31,7 @@ val Access.label get() = when (this) {
     Access.SYSTEM -> R.string.system_access
     Access.DEMO -> R.string.demo
 }
-private val Problem.label get() = when (this) {
+internal val Problem.label get() = when (this) {
     Problem.NONE -> R.string.ok
     Problem.NO_SERVICE -> R.string.no_service
     Problem.PERMISSION -> R.string.permission
@@ -51,62 +53,13 @@ private val Problem.label get() = when (this) {
     else -> s(R.string.connected, s(if (method == Access.SYSTEM) R.string.system_name else method.label))
 }
 
-@Composable
-fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
-    val data by model.data.collectAsStateWithLifecycle()
-    val display by model.display.collectAsStateWithLifecycle()
-    val c = display.connection
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = fullSheetState()) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(c.status(), style = MaterialTheme.typography.headlineSmall)
-            if (c.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (c.local) Text(s(R.string.access_demo))
-            if (c.colors.relative) Text(s(R.string.shell_hint),color=cs.onSurfaceVariant)
-            if (c.problem != Problem.NONE) Text(s(c.problem.label), color = cs.onSurfaceVariant)
-            Pick(R.string.access, Access.entries.map { s(it.label) }, data.prefs.access.ordinal) { index ->
-                model.save { it.copy(access = Access.entries[index]) }
-            }
-            if (c.canRequest) Button({ model.request() }) { Text(s(R.string.request)) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton({ model.refresh(true) }, enabled = !c.busy) { Text(s(R.string.reconnect)) }
-                OutlinedButton({ model.refresh() }, enabled = !c.busy) { Text(s(R.string.verify)) }
-            }
-            Section(R.string.diagnostics)
-            Metric(R.string.uid, c.uid?.toString())
-            c.colors.shellMax?.let { Metric(R.string.shell_base,factor(it)) }
-            Metric(R.string.write, s(when (c.write) {
-                Write.LOCAL -> R.string.access_demo
-                Write.UNKNOWN -> if (c.online) R.string.untested else R.string.unavailable
-                Write.VERIFIED -> R.string.verified
-                Write.UNVERIFIED -> R.string.unverified
-                Write.REFUSED -> R.string.mismatch
-            }))
-            Metric(R.string.actual, display.identified?.let { factor(it) })
-            Metric(R.string.requested, display.requested?.let { factor(it) })
-            Metric(R.string.confirmed, display.confirmed?.let { factor(it) })
-            Metric(R.string.previous, display.previous?.let { factor(it) })
-            Metric(R.string.original, data.original?.let { factor(it) })
-            if (c.read.problem == Problem.FILTER) Text(s(R.string.filter))
-            if (display.issue != Problem.NONE) Text(s(display.issue.label), color = cs.error)
-        }
-    }
-}
-
-@Composable private fun Metric(label: Int, value: String?) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(s(label), Modifier.weight(1f), color = cs.onSurfaceVariant)
-        Text(value ?: s(R.string.unknown), Modifier.weight(1f))
-    }
-}
-
 @Composable fun inlineStatus(): Boolean {
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     return windowWidthDp() >= 350 && config.fontScale <= 1.10f
 }
 
 @Composable fun ConnectionBadge(link: Connection, access: () -> Unit) {
-    Surface(onClick = access, modifier = Modifier.widthIn(max = 195.dp), shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainer) {
+    Surface(onClick = access, modifier = Modifier.widthIn(max = 195.dp).testTag("connectionBadge"), shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainer) {
         Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (link.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -123,27 +76,23 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
     val link = state.connection
     val pulse = feedback()
     val favorites = records.catalog.profiles.filter { it.favorite }
+    val contrast = remember(link.method,link.uid) { HomeContrast() }
+    val withContrast = link.local || (link.online && state.colors.matrix)
+    val locked = contrast.testing || state.trialSeconds > 0
+    val preview = contrast.photo(state)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!inlineStatus()) ConnectionBadge(link,access)
         if (expanded) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Preview(state.selected, state.current.takeUnless { link.local }, Modifier.weight(1f))
-                Adjustment(model, records, state, Modifier.weight(1f))
+                Preview(state.selected, state.current.takeUnless { link.local }, Modifier.weight(1f),extra=preview)
+                Adjustment(model, records, state, contrast,withContrast,Modifier.weight(1f))
             }
         } else {
-            Preview(state.selected, state.current.takeUnless { link.local })
-            Adjustment(model, records, state)
+            Preview(state.selected, state.current.takeUnless { link.local },extra=preview)
+            Adjustment(model, records, state, contrast,withContrast)
         }
-        FilledTonalButton(colors,Modifier.fillMaxWidth().heightIn(min=48.dp)) {
-            Glyph(R.drawable.ic_tune,modifier=Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(s(when {
-                state.colors.native != null -> R.string.android_filters
-                state.colors.tuning.neutral -> R.string.screen_colors
-                else -> R.string.screen_on
-            }))
-        }
+        ScreenColorsButton(state,locked) { contrast.draft = null; colors() }
         if (favorites.isNotEmpty()) {
             Text(s(R.string.favorites), Modifier.padding(start = 4.dp),style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -155,7 +104,8 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
                         if (standard) s(R.string.default_label) else null).joinToString(" · ")
                     val surface by animateColorAsState(if (active) cs.primaryContainer else cs.background,
                         if (motion) tween(180) else snap(),label = "active profile")
-                    FilterChip(active, { pulse(); model.apply(p.value, p.id) }, enabled = link.usable,
+                    FilterChip(active, { pulse(); contrast.draft = null; model.apply(p.value, p.id) },
+                        enabled = link.usable && !locked,
                         modifier = Modifier.semantics { if (description.isNotBlank()) stateDescription = description },
                         colors = FilterChipDefaults.filterChipColors(containerColor=surface,selectedContainerColor=surface,
                             selectedLabelColor=cs.onPrimaryContainer),
@@ -177,12 +127,63 @@ fun AccessSheet(model: MainModel, dismiss: () -> Unit) {
     }
 }
 
-@Composable private fun Adjustment(model: MainModel, records: Records, state: DisplayState, modifier: Modifier = Modifier) {
+@Composable internal fun ScreenColorsButton(state: DisplayState, testing: Boolean, open: () -> Unit) {
+    val native = state.colors.native != null
+    val applied = !native && state.connection.online && state.colors.matrix && !state.colors.tuning.neutral
+    FilledTonalButton(open,Modifier.fillMaxWidth().heightIn(min=54.dp).testTag("screenColorButton"),
+        enabled = !testing, shape=MaterialTheme.shapes.extraLarge,
+        colors=ButtonDefaults.filledTonalButtonColors(containerColor=cs.surfaceContainer,
+            contentColor=cs.onSurface,disabledContainerColor=cs.surfaceContainer,disabledContentColor=cs.onSurfaceVariant),
+        contentPadding=PaddingValues(horizontal=18.dp,vertical=10.dp)) {
+        Glyph(R.drawable.ic_tune,tint=cs.primary,modifier=Modifier.size(21.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(s(if (native) R.string.android_filters else R.string.screen_colors),Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall)
+        if (applied || testing) {
+            Row(Modifier.padding(horizontal=6.dp).background(cs.primaryContainer,CircleShape)
+                .padding(horizontal=10.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                if (!testing) Glyph(R.drawable.ic_check,tint=cs.onPrimaryContainer,modifier=Modifier.size(15.dp))
+                Text(s(if (testing) R.string.screen_testing else R.string.screen_on),
+                    color=cs.onPrimaryContainer,style=MaterialTheme.typography.labelMedium)
+            }
+        }
+        Glyph(R.drawable.ic_chevron_right,tint=cs.onSurfaceVariant,modifier=Modifier.size(20.dp))
+    }
+}
+
+@Composable private fun Adjustment(model: MainModel, records: Records, state: DisplayState,
+                                  contrast: HomeContrast, withContrast: Boolean, modifier: Modifier = Modifier) {
     var restoring by rememberSaveable { mutableStateOf(false) }
     val link = state.connection
     val pulse = feedback()
     Panel(modifier) {
-        SaturationControl(state.selected, { model.select(it) }, model::finish,state.colors.shellMax)
+        if (withContrast) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(top=10.dp)) {
+                for (i in 0..1) {
+                    val second = i == 1
+                    val label = s(if (second) R.string.contrast else R.string.saturation)
+                    val value = factor(if (second) contrast.value(state) else state.selected)
+                    SegmentedButton(selected = contrast.selected == second, onClick = {
+                        if (contrast.selected != second) {
+                            pulse()
+                            contrast.selected = second
+                        }
+                    },enabled = !contrast.testing && state.trialSeconds == 0,
+                        modifier = Modifier.testTag(if (second) "selectContrast" else "selectSaturation"),
+                        shape = SegmentedButtonDefaults.itemShape(i,2),icon = {},
+                        contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)) {
+                        Text("$label  $value",textAlign=TextAlign.Center,
+                            style=MaterialTheme.typography.labelLarge.copy(fontFeatureSettings="tnum"))
+                    }
+                }
+            }
+        }
+        if (withContrast && contrast.selected) {
+            ContrastControl(model,state,contrast)
+            return@Panel
+        }
+        FactorControl(state.selected, { model.select(it) }, model::finish,state.colors.shellMax,showTitle=!withContrast)
         Toggle(R.string.live, records.prefs.realtime, enabled = link.usable) { v ->
             model.save { it.copy(realtime = v) }
         }

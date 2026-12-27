@@ -162,7 +162,7 @@ import kotlinx.coroutines.launch
                 OutlinedTextField(name, { if (it.length <= 60 && it.none(Char::isISOControl)) name = it },
                     Modifier.fillMaxWidth(), label = { Text(s(R.string.name)) }, singleLine = true)
                 Preview(value,global,compact = true)
-                Panel { SaturationControl(value,{ value = it },{}); Spacer(Modifier.height(16.dp)) }
+                Panel { FactorControl(value,{ value = it },{}); Spacer(Modifier.height(16.dp)) }
                 Panel {
                     Toggle(R.string.screen_profile,include,s(R.string.current_screen)) {
                         include = it

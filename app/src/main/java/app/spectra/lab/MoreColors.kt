@@ -117,4 +117,17 @@ internal fun Adjustment(title: Int, n: Int, scale: Scale, change: (Int) -> Unit)
         val v = (fraction*span).roundToInt()+scale.min
         if (v != n) change(v)
     }
+    val hint = when (title) {
+        R.string.color_temp -> R.string.temp_help
+        R.string.color_tint -> R.string.tint_help
+        R.string.color_hue -> R.string.hue_help
+        R.string.blue_filter -> R.string.blue_help
+        R.string.digital_brightness -> R.string.brightness_help
+        R.string.black_point -> R.string.black_help
+        R.string.white_point -> R.string.white_help
+        R.string.extra_dim -> R.string.dim_help
+        else -> null
+    }
+    if (hint != null) Text(s(hint),Modifier.fillMaxWidth().padding(bottom=6.dp),
+        style=MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
 }

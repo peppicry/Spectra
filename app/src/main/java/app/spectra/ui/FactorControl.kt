@@ -14,20 +14,21 @@ import app.spectra.R
 import app.spectra.domain.RelativeSaturation
 
 @Composable
-fun SaturationControl(value: Int, select: (Int) -> Unit, finish: () -> Unit, limit: Int? = null) {
+fun FactorControl(value: Int, select: (Int) -> Unit, finish: () -> Unit, limit: Int? = null,
+                  contrast: Boolean = false, showTitle: Boolean = true) {
     val maximum = limit ?: 200
-    var input by rememberSaveable { mutableStateOf(false) }
+    var input by rememberSaveable(contrast) { mutableStateOf(false) }
     val shown by animateIntAsState(value,
         if (LocalOptions.current.motion) tween(90) else snap(), label = "value")
-    val title = s(R.string.manual)
-    val label = s(R.string.saturation)
+    val title = s(if (contrast) R.string.contrast_manual else R.string.manual)
+    val label = s(if (contrast) R.string.contrast else R.string.saturation)
     val pulse = feedback()
-    Column(Modifier.padding(horizontal = 18.dp).padding(top = 14.dp)) {
-        Text(label, style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.padding(horizontal = 18.dp).padding(top = if (showTitle) 14.dp else 0.dp)) {
+        if (showTitle) Text(label, style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             FilledTonalIconButton({ pulse(); select(if (limit == null) value-1 else RelativeSaturation.step(value,limit,-1)); finish() }, enabled = value > 0) {
-                Glyph(R.drawable.ic_remove, s(R.string.decrement))
+                Glyph(R.drawable.ic_remove, s(if (contrast) R.string.contrast_less else R.string.decrement))
             }
             Row(Modifier.weight(1f, fill = false).testTag("manual").clickable(onClickLabel = title) { input = true }
                 .padding(horizontal = 4.dp).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -37,7 +38,7 @@ fun SaturationControl(value: Int, select: (Int) -> Unit, finish: () -> Unit, lim
                 Glyph(R.drawable.ic_edit, title, cs.onSurfaceVariant, Modifier.size(16.dp))
             }
             FilledTonalIconButton({ pulse(); select(if (limit == null) value+1 else RelativeSaturation.step(value,limit,1)); finish() }, enabled = value < maximum) {
-                Glyph(R.drawable.ic_add, s(R.string.increment))
+                Glyph(R.drawable.ic_add, s(if (contrast) R.string.contrast_more else R.string.increment))
             }
         }
         FactorSlider(label,value,cs.primary,Modifier.fillMaxWidth(),finish = finish,maximum=maximum,change = select)

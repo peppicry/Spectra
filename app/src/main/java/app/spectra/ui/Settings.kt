@@ -29,7 +29,7 @@ import kotlinx.coroutines.*
 
 @Composable
 fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
-                   appearance: () -> Unit, lab: () -> Unit, updates: () -> Unit) {
+                   diagnostics: () -> Unit, appearance: () -> Unit, lab: () -> Unit, updates: () -> Unit) {
     val p = records.prefs
     val c = records.catalog
     val display by model.display.collectAsStateWithLifecycle()
@@ -72,9 +72,9 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
         item { Section(R.string.advanced) }
         item {
             Panel {
-                Entry(R.string.access,R.drawable.ic_shield,display.connection.status(),access)
-                Entry(R.string.diagnostics,R.drawable.ic_info,click = access)
-                Entry(R.string.lab,R.drawable.ic_science,click = lab)
+                Entry(R.string.access,R.drawable.ic_shield,accessSummary(display.connection),access)
+                Entry(R.string.diagnostics,R.drawable.ic_info,s(R.string.diagnostics_note),diagnostics)
+                Entry(R.string.lab,R.drawable.ic_science,s(R.string.lab_note),lab)
             }
         }
         item { Section(R.string.automation) }
@@ -120,7 +120,7 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
                     leadingContent = { Glyph(R.drawable.prism, tint = Color.Unspecified, modifier = Modifier.size(52.dp)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent))
                 Entry(R.string.licenses,R.drawable.ic_menu_book) { licenses = true }
-                Entry(R.string.compatibility,R.drawable.ic_info,s(R.string.compat_note),access)
+                Entry(R.string.compatibility,R.drawable.ic_info,s(R.string.compat_note),diagnostics)
             }
         }
     }

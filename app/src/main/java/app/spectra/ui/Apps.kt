@@ -49,7 +49,7 @@ fun AutomationPanel(model: MainModel, prefs: Preferences) {
     val ready = display.connection.online && display.identified != null &&
         display.connection.write != Write.REFUSED
     Panel {
-        Toggle(R.string.automation,prefs.automation,
+        Toggle(R.string.enable_automation,prefs.automation,
             if (prefs.automation && ready) s(if (enabled) R.string.service_ready else R.string.service_required) else null) { on ->
             model.save { it.copy(automation = on) }
         }
