@@ -1,0 +1,1 @@
+Spectra kann nach dem Start ein Profil wiederherstellen, sobald Shizuku verfügbar ist. Fehlt das letzte Profil, verwendet die App das Standardprofil. Eine manuelle Änderung beendet die Wartezeit. Nach einem unterbrochenen Farbtest prüft Spectra auch die zuvor verwendete Zugriffsmethode.

@@ -1,0 +1,7 @@
+Probiere für das Lesen einen wärmeren Farbton aus oder passe die Sättigung für ein Spiel an. Speichere Profile, ordne sie einzelnen Apps zu und wähle, welche Farben nach dem Verlassen einer App wiederhergestellt werden.
+
+Im Demomodus kannst du ein Beispielfoto gedrückt halten, um deine Änderungen mit dem Original zu vergleichen. Dafür brauchst du keine besonderen Berechtigungen. Im Labor kannst du einzelne Farbkanäle einstellen und Übergänge ausprobieren.
+
+Welche Einstellungen für den gesamten Bildschirm verfügbar sind, hängt von den Funktionen des Systems ab. Mit Shizuku über die ADB-Shell kannst du die Sättigung verringern und unterstützte Systemfilter nutzen. Der vollständige Editor erfordert Systemrechte über Shizuku. Der optionale Bedienungshilfedienst erkennt zum Profilwechsel die aktive App, ohne Bildschirminhalte zu lesen.
+
+Dies ist eine Vorabversion.

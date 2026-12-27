@@ -1,0 +1,7 @@
+Experimente um tom mais quente para leitura ou ajuste a saturação para um jogo. Salve perfis, associe cada um a um app e escolha quais cores restaurar quando sair.
+
+No modo de demonstração, mantenha o dedo sobre uma foto de exemplo para comparar o ajuste com a imagem original. A prévia funciona sem permissões especiais. No laboratório, você pode ajustar os canais de cor e visualizar transições.
+
+As mudanças na tela inteira dependem dos controles disponíveis. Com Shizuku via ADB, é possível reduzir a saturação e usar os filtros compatíveis do sistema. O editor completo exige acesso de sistema pelo Shizuku. O serviço de acessibilidade opcional identifica o app em primeiro plano para alternar os perfis, sem ler o conteúdo da tela.
+
+Esta versão é um pré-lançamento.

@@ -95,3 +95,8 @@ Use JDK 21, Android SDK Platform 37 and the included Gradle wrapper.
 On Windows, run `.\gradlew.bat test lintDebug assembleDebug`. The debug APK is written to `app/build/outputs/apk/debug/`. The `assembleRelease` task produces an unsigned APK.
 
 [How it works](docs/implementation.md) · [Test results](docs/testing.md) · [Third-party credits](app/src/main/assets/credits.txt)
+
+## License
+
+The original code of Spectra is licensed under the [Apache License 2.0](LICENSE).
+Third-party components and photos retain their own licenses. See the [credits and image sources](app/src/main/assets/credits.txt), the [Shizuku API license](app/src/main/assets/shizuku.txt) and the [Unsplash License](https://unsplash.com/license).

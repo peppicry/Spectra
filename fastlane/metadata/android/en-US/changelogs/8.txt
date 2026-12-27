@@ -1,0 +1,1 @@
+Spectra can restore a profile when Shizuku becomes available after startup. If your last profile is missing, Spectra uses your default. A manual adjustment stops the wait. Recovery after an interrupted color test also checks the previous access method.

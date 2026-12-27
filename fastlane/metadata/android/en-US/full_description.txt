@@ -1,0 +1,7 @@
+Try a warmer screen for reading or a different saturation level for a game. Save profiles, assign them to apps and choose which colors to restore when you leave.
+
+In Demo mode, use a sample photo and hold it to compare your changes with the original. The preview works without special permissions. In the Lab you can adjust individual color channels and preview transitions.
+
+System-wide changes depend on the available display controls. Shizuku with the ADB shell can reduce saturation and use supported system filters. The full editor needs system-level access through Shizuku. The optional accessibility service identifies the foreground app to switch profiles. It does not read screen content.
+
+This version is a pre-release.
