@@ -1,3 +1,5 @@
+> These test results refer to the GitHub edition. The F-Droid build omits its update client.
+
 # Spectra test results
 
 ## 0.4.2

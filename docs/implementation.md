@@ -76,10 +76,6 @@ The [color picker](../app/src/main/java/app/spectra/ui/ColorPicker.kt) uses HSL 
 
 The [Lab](../app/src/main/java/app/spectra/lab/Laboratory.kt) and the screen editor share the same [color calculations](../app/src/main/java/app/spectra/domain/ColorEdits.kt). Tap **Close** to save your Lab adjustments, filter, photo and transition profile on your device. Swiping the sheet away discards your edits. Changing the theme or Lab settings doesn’t send a saturation command to the display.
 
-## Publishing an update
+## F-Droid builds
 
-1. Increase `versionCode` and set `versionName` in [app/build.gradle.kts](../app/build.gradle.kts).
-2. Sign the release APK with the existing Spectra key. For version `1.2.3`, use the tag `v1.2.3` and attach `Spectra-1.2.3-release.apk` to the GitHub release. The version in the file name needs to match the APK and tag.
-3. Use a pre-release for testing. Enable **Include pre-releases** on the test device. Open **Settings → App updates → Check now** to check the published asset.
-
-The [updater](../app/src/main/java/app/spectra/updates) checks the asset size and GitHub digest, inspects the package and signing certificates, and asks Android’s package installer to update Spectra. A manual install requires confirmation. Automatic installation is opt-in. If the installer requests user action, open **App updates** to continue. Settings exports omit update permissions and channel choices.
+The store manages updates for this branch. Build the release using the Gradle wrapper and the Android SDK described in the README. The GitHub updater and its permissions are omitted.

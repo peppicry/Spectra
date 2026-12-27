@@ -1,6 +1,5 @@
 package app.spectra.domain
 
-import app.spectra.updates.UpdateOptions
 
 enum class Access { AUTO, SYSTEM, ROOT, SHIZUKU, DEMO }
 enum class Theme { SYSTEM, LIGHT, DARK, AMOLED }
@@ -59,7 +58,6 @@ data class Preferences(
     val automation: Boolean = false, val lock: Lock = Lock.RESTORE, val exit: Exit = Exit.PREVIOUS,
     val settleMs: Int = 250, val language: String = "",
     val lab: LabSettings = LabSettings(),
-    val updates: UpdateOptions = UpdateOptions(),
     val recent: List<Int> = emptyList(), val manualHsl: Hsl? = null
 )
 data class Catalog(

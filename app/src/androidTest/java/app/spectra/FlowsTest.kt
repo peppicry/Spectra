@@ -607,20 +607,13 @@ class FlowsTest {
         tag("secondaryFooter").performClick()
     }
 
-    @Test fun updateChoicesAndConsent() {
-        open("SETTINGS")
-        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text(R.string.manage_updates)))
-        find(R.string.manage_updates).performClick()
-        find(R.string.update_wifi).performScrollTo().assertIsOn()
-        find(R.string.update_install_auto).performScrollTo().assertIsOff().performClick()
-        find(R.string.update_install_choice).assertIsDisplayed()
-        find(R.string.cancel).performClick()
-        find(R.string.update_install_auto).assertIsOff()
-        find(R.string.update_beta).performScrollTo().performClick()
-        rule.waitUntil(6000) { app.repo.state.value.prefs.updates.beta }
-        find(R.string.update_auto).performScrollTo().performClick()
-        rule.waitUntil(6000) { !app.repo.state.value.prefs.updates.automatic }
-        find(R.string.update_fetch).performScrollTo().assertIsNotEnabled()
-        button(R.string.close).performClick()
+    @Test fun fdroidBuildUsesTheStoreForUpdates() {
+        val ctx = rule.activity
+        val manifest = ctx.packageManager.getPackageInfo(ctx.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS)
+        val permissions = manifest.requestedPermissions.orEmpty().toSet()
+        check("android.permission.INTERNET" !in permissions)
+        check("android.permission.REQUEST_INSTALL_PACKAGES" !in permissions)
+        check("android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" !in permissions)
     }
 }

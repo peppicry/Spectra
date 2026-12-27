@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity() {
                     val snackbar = remember { SnackbarHostState() }
                     var page by rememberSaveable { mutableStateOf(when (intent.action) {
                         "app.spectra.PROFILES" -> Page.PROFILES
-                        "app.spectra.UPDATES" -> Page.SETTINGS
                         else -> Page.HOME
                     }) }
                     var shortcut by rememberSaveable { mutableStateOf(intent.getStringExtra("favorite")) }
@@ -60,8 +59,7 @@ class MainActivity : AppCompatActivity() {
                         Confirm(p.title(),s(R.string.saturation) + " · " + factor(p.value),R.string.apply,
                             { shortcut = null }) { model.apply(p.value,p.id) }
                     }
-                    var sheet by rememberSaveable { mutableStateOf(
-                        if (intent.action == "app.spectra.UPDATES") "updates" else "") }
+                    var sheet by rememberSaveable { mutableStateOf("") }
                     var menu by remember { mutableStateOf(false) }
                     var assign by rememberSaveable { mutableStateOf<String?>(null) }
                     val ctx = LocalResources.current
@@ -93,13 +91,12 @@ class MainActivity : AppCompatActivity() {
                                 Page.PROFILES -> Profiles(model,records.catalog,snackbar) { assign = it; page = Page.APPS }
                                 Page.APPS -> Apps(model,records,assign) { assign = null }
                                 Page.SETTINGS -> SettingsScreen(model,records,{ sheet = "access" },{ sheet = "diagnostics" },
-                                    { sheet = "appearance" },{ sheet = "lab" },{ sheet = "updates" })
+                                    { sheet = "appearance" },{ sheet = "lab" })
                             }
                         }
                     }
                     when (sheet) {
                         "access" -> AccessSheet(model,{ sheet = "diagnostics" }) { sheet = "" }
-                        "updates" -> UpdateSheet(model, records.prefs.updates) { sheet = "" }
                         "screen", "fromLab" -> app.spectra.lab.ScreenColors(model,records,sheet == "fromLab") { sheet = "" }
                         "lab" -> {
                             val display by model.display.collectAsStateWithLifecycle()
@@ -125,10 +122,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-    }
-    override fun onResume() {
-        super.onResume()
-        model.app.updates.onForeground()
     }
     override fun onStop() {
         super.onStop()

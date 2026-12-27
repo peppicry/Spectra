@@ -1,10 +1,10 @@
-# Spectra
+# Spectra – Display Color Control
+
+This branch contains the F-Droid build. Its package ID is `app.spectra`. The [GitHub edition](https://github.com/peppicry/Spectra/tree/main) has a separate update mechanism.
 
 **Run Shizuku with System permissions (UID 1000) for the full color editor and the 0.00–2.00 saturation range.** With the ADB shell, you can lower saturation and use the [Android filters](docs/display-controls.md) your phone supports.
 
 Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
-
-**[Download Spectra 0.4.2](https://github.com/peppicry/Spectra/releases/download/v0.4.2/Spectra-0.4.2-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.4.2) · [Test results](docs/testing.md)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -76,11 +76,9 @@ In **Lab**, try a filter on a photo, edit the 3 × 3 color matrix or preview a g
 
 ## Updates and privacy
 
-To get the next pre-release, go to **Settings → App updates** and turn on **Include pre-releases**. Tap **Check now** to see what’s available.
+The F-Droid build relies on the store for updates and requests no Internet or package installation permissions. Profiles and display controls work offline.
 
-By default, Spectra checks GitHub for stable releases about every six hours and downloads updates over Wi-Fi. Android schedules the checks, so the timing can vary. You can turn off automatic checks or enable **Install automatically**. Android may still ask you to confirm. Spectra checks the APK’s SHA-256 digest, package name, version and signing certificate before installation.
-
-Display controls and profiles work offline. Update requests go to GitHub without your profiles, settings or app list. There are no ads or analytics. The optional accessibility service uses window change events to identify the focused app. It doesn’t read screen content or keep a usage history. Profile backups include the package names of apps you’ve assigned.
+The optional accessibility service uses window change events to identify the focused app. It does not read screen content or keep a usage history. Profile backups include the package names of assigned apps.
 
 Available in English, Brazilian Portuguese and German.
 

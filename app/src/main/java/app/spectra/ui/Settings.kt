@@ -29,7 +29,7 @@ import kotlinx.coroutines.*
 
 @Composable
 fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
-                   diagnostics: () -> Unit, appearance: () -> Unit, lab: () -> Unit, updates: () -> Unit) {
+                   diagnostics: () -> Unit, appearance: () -> Unit, lab: () -> Unit) {
     val p = records.prefs
     val c = records.catalog
     val display by model.display.collectAsStateWithLifecycle()
@@ -91,15 +91,6 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
                 Pick(R.string.delay_label,delays.map { s(R.string.ms,it) },delays.indexOf(p.settleMs)) { i ->
                     model.save { it.copy(settleMs = delays[i]) }
                 }
-            }
-        }
-        item { Section(R.string.updates) }
-        item {
-            val status by model.app.updates.state.collectAsStateWithLifecycle()
-            Panel {
-                Entry(R.string.manage_updates, R.drawable.ic_file_download,
-                    status.offer?.let { s(R.string.update_version, it.name) }
-                        ?: s(R.string.build_info,BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE), updates)
             }
         }
         item { Section(R.string.data) }

@@ -1,7 +1,6 @@
 package app.spectra.data
 
 import app.spectra.domain.*
-import app.spectra.updates.UpdateOptions
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,13 +27,6 @@ object Json {
         put("language", p.language)
         put("recent",JSONArray(p.recent))
         p.manualHsl?.let { put("hsl",JSONArray(listOf(it.hue,it.saturation,it.lightness))) }
-        put("updates", JSONObject().apply {
-            put("automatic", p.updates.automatic)
-            put("download", p.updates.download)
-            put("wifiOnly", p.updates.wifiOnly)
-            put("install", p.updates.install)
-            put("beta", p.updates.beta)
-        })
         put("lab", JSONObject().apply {
             put("levels", JSONArray(p.lab.levels))
             put("matrix", p.lab.matrix)
@@ -56,7 +48,6 @@ object Json {
             Exit.valueOf(text("exit")), integer("settleMs", 80..1500),
             text("language").also { require(it in listOf("", "pt-BR", "de", "en")) },
             if (has("lab")) lab(getJSONObject("lab")) else LabSettings(),
-            if (has("updates")) updates(getJSONObject("updates")) else UpdateOptions(),
             if (has("recent")) getJSONArray("recent").let { recent ->
                 require(recent.length() <= 8)
                 List(recent.length()) { (recent.get(it) as Int).also { x -> require(x in 0..0xffffff) } }.distinct()
@@ -66,10 +57,6 @@ object Json {
                 fun number(i: Int) = (data.get(i) as Number).toFloat()
                 Hsl(number(0),number(1),number(2)).takeIf { it.toRgb() == getInt("accent") }
             } else null)
-    }
-
-    private fun updates(obj: JSONObject): UpdateOptions = with(obj) {
-        UpdateOptions(bool("automatic"),bool("download"),bool("wifiOnly"),bool("install"),bool("beta"))
     }
 
     private fun lab(obj: JSONObject): LabSettings = with(obj) {
