@@ -139,7 +139,7 @@
     <string name="langs">System,Português (Brasil),English,Deutsch</string>
     <string name="startup">Letztes Profil beim Start anwenden</string>
     <string name="boot">Nach Neustart anwenden</string>
-    <string name="boot_note">Erfordert Zugriff beim Systemstart. Verwendet das letzte Profil oder das Standardprofil.</string>
+    <string name="boot_note">Wartet bis zu 3 Minuten auf Zugriff und wendet dann das letzte Profil oder das Standardprofil an.</string>
     <string name="advanced">Erweiterter Zugriff</string>
     <string name="data">Daten</string>
     <string name="import_settings">Einstellungen importieren</string>
@@ -246,7 +246,7 @@
     <string name="dim_help">Dunkelt das Bild auch bei minimaler Displayhelligkeit weiter ab.</string>
     <string name="screen_trial">Auf Display testen</string>
     <string name="keep_screen">Behalten</string>
-    <string name="trial_note">Zurücksetzen in %1$d s</string>
+    <string name="trial_note">Noch %1$d s zum Bestätigen</string>
     <string name="trial_help">Teste die Farben 12 Sekunden lang auf dem gesamten Display. Die Sättigung bleibt unverändert.</string>
     <string name="screen_source">Laborwerte laden</string>
     <string name="screen_open">Displayfarben bearbeiten</string>

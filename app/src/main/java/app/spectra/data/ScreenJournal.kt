@@ -7,11 +7,20 @@ import app.spectra.system.NativeColors
 import app.spectra.system.NativeTrial
 import app.spectra.system.DisplayChange
 import app.spectra.system.RecoveryReceiver
+import app.spectra.system.RecoveryAccess
 import org.json.JSONObject
 
 /** Device state is never exported with profiles or preferences. Called on the display IO queue. */
 class ScreenJournal(private val context: Context) : ColorStore {
     private val storage = context.getSharedPreferences("screen_state", Context.MODE_PRIVATE)
+    // Older entries have no route. New entries commit the route and the restore data together.
+    private fun JSONObject.route(): RecoveryAccess? {
+        if (!has("method") && !has("uid")) return null
+        return RecoveryAccess(Access.valueOf(getString("method")),getInt("uid"))
+    }
+    private fun JSONObject.route(access: RecoveryAccess?) = apply {
+        if (access != null) put("method",access.method.name).put("uid",access.uid)
+    }
     private fun pending(key: String, raw: String?) {
         // Arm before the first write. A stale alarm is harmless, as the receiver
         // rechecks the journal under the display lock.
@@ -23,11 +32,12 @@ class ScreenJournal(private val context: Context) : ColorStore {
         get() = storage.getString("change",null)?.let { raw ->
             val obj = JSONObject(raw)
             DisplayChange(Json.composition(obj.getString("original")),Json.composition(obj.getString("start")),
-                Json.composition(obj.getString("target")))
+                Json.composition(obj.getString("target")),obj.route())
         }
         set(value) {
             pending("change",value?.let { JSONObject().put("original",Json.composition(it.original))
-                .put("start",Json.composition(it.start)).put("target",Json.composition(it.target)).toString() })
+                .put("start",Json.composition(it.start)).put("target",Json.composition(it.target))
+                .route(it.access).toString() })
         }
     override var pendingNative: NativeTrial?
         get() = storage.getString("native_trial",null)?.let { raw ->
@@ -38,14 +48,14 @@ class ScreenJournal(private val context: Context) : ColorStore {
                 return NativeColors(number("dim"),number("level"),number("inversion"),
                     number("vivid"),number("adaptive"),number("comfort"))
             }
-            NativeTrial(state("previous"),state("test"),Json.composition(obj.getString("base")))
+            NativeTrial(state("previous"),state("test"),Json.composition(obj.getString("base")),obj.route())
         }
         set(value) {
             fun state(s: NativeColors) = JSONObject().put("dim",s.dim).put("level",s.level)
                 .put("inversion",s.inversion).put("vivid",s.vivid)
                 .put("adaptive",s.adaptive).put("comfort",s.comfort)
             val raw = value?.let { JSONObject().put("previous",state(it.previous)).put("test",state(it.test))
-                .put("base",Json.composition(it.base)).toString() }
+                .put("base",Json.composition(it.base)).route(it.access).toString() }
             pending("native_trial",raw)
         }
     override var owned: Composition?

@@ -40,7 +40,7 @@ private data class Detail(val label: String, val value: String, val explanation:
 private suspend fun oneUi(): String? = withContext(Dispatchers.IO) {
     safely {
         val args = arrayOf("/system/bin/getprop","ro.build.version.oneui")
-        oneUiVersion(localOutput(ProcessBuilder(*args).start(),args,false,1200).trim())
+        oneUiVersion(localOutput(ProcessBuilder(*args),args,false,1200).trim())
     }
 }
 

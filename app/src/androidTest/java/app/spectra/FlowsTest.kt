@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import app.spectra.data.Records
 import app.spectra.data.ScreenJournal
 import app.spectra.system.DisplayChange
+import app.spectra.system.NativeColors
+import app.spectra.system.NativeTrial
+import app.spectra.system.RecoveryAccess
 import app.spectra.ui.decimal
 import org.junit.*
 import org.junit.runner.RunWith
@@ -91,11 +94,22 @@ class FlowsTest {
             store.owned = target
             val reopened = ScreenJournal(context)
             Assert.assertEquals(change,reopened.pendingChange)
+            Assert.assertNull(reopened.recoveryAccess)
             Assert.assertEquals(target,reopened.owned)
+            val system = RecoveryAccess(Access.SYSTEM,1000)
+            reopened.pendingChange = change.copy(access = system)
+            Assert.assertEquals(system,ScreenJournal(context).recoveryAccess)
             reopened.finishTrial()
             Assert.assertFalse(store.hasPending)
             Assert.assertEquals(target,store.owned)
+            val shell = RecoveryAccess(Access.SHIZUKU,2000)
+            val filters = NativeColors(1,9,0)
+            store.pendingNative = NativeTrial(filters,filters.copy(level = 20),original,shell)
+            Assert.assertEquals(shell,ScreenJournal(context).recoveryAccess)
+            store.pendingNative = null
+            Assert.assertNull(reopened.recoveryAccess)
         } finally {
+            store.pendingNative = null
             store.owned = null
             store.finishTrial()
         }

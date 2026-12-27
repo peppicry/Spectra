@@ -16,7 +16,7 @@ class DiagnosticsTest {
         var reads = 0
         var fail = false
         var revoked = false
-        override fun accessIssue() = if (revoked) Problem.PERMISSION else null
+        override suspend fun accessIssue() = if (revoked) Problem.PERMISSION else null
         var gate: CompletableDeferred<Unit>? = null
         override suspend fun probe(): Connection {
             probes++

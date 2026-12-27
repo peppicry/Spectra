@@ -1,5 +1,15 @@
 # Spectra test results
 
+## 0.4.2
+
+All 84 [unit tests](../app/src/test/java/app/spectra) and 20 [Android tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed on build 8. The Android suite ran on an emulator. Lint reported 25 warnings, one suggestion and no errors. The APK passed the alignment check and uses the same signing certificate as 0.4.1.
+
+- **Restart** — On a phone running the first test build, the display read 1.20 before unlock. With **Apply after restart** on and a 1.25 profile selected, it returned to 1.25 before we opened either app. The display matrix matched all 16 entries recorded before the restart. Build 8 added checks for opening Spectra during the wait and for an interrupted color test. Those cases ran in the automated suite.
+- **Confirmation timer** — On build 8, we raised contrast from 1.00 to 1.01 and let the timer run out. We observed the original matrix 13.4 seconds after tapping **Test on screen**, including the time to apply and read back the change. Saturation stayed at 1.25.
+- **Recovery** — Simulated services covered a different UID or access method, a 24-second recovery, repeated failures, an unresponsive process and a late handle. The Android tests reopened the journal and checked both System and shell entries. We also simulated an Extra dim setting that reduced brightness more than the slider suggested.
+
+The phone tests kept Shizuku connected during the color trial. They don’t establish a deadline for recovery after a process stops or permissions change. We didn’t measure physical panel luminance.
+
 ## 0.4.1
 
 All 63 [unit tests](../app/src/test/java/app/spectra) and 20 [Android tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed. The Android suite ran on an emulator. Android lint reported 25 warnings, one suggestion and no errors. The release APK passed the alignment check and uses the same signing certificate as 0.4.0 and 0.4.1-preview.1.

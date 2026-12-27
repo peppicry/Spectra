@@ -29,6 +29,7 @@ class DisplayController(
     private val journal: ColorStore? = null,
     private val user: Int = 0,
     private val profileColors: (String) -> Tuning? = { null },
+    private val cancelBoot: () -> Unit = {},
     private val factory: (Access) -> Transport = {
         when (it) {
             Access.ROOT -> RootAccess()
@@ -47,6 +48,13 @@ class DisplayController(
         history.update { listOf(event) + it.take(19) }
     }
     private val lock = Mutex()
+    // A boot request is valid only until the first newer adjustment in this process.
+    // Connection probes and read-only diagnostics do not supersede it.
+    private val bootClosed = MutableStateFlow(false)
+    internal val bootFinished = bootClosed.asStateFlow()
+    private fun supersedeBoot() {
+        if (bootClosed.compareAndSet(false,true)) cancelBoot()
+    }
     private val generation = AtomicLong()
     private val sequence = AtomicLong()
     private var transport: Transport = Demo
@@ -127,7 +135,9 @@ class DisplayController(
         }
     }
 
-    suspend fun connect(mode: Access, tryRoot: Boolean = false, recoveryOnly: Boolean = false) = lock.withLock {
+    suspend fun connect(mode: Access, tryRoot: Boolean = false, recoveryOnly: Boolean = false,
+                        bootPending: (() -> Boolean)? = null) = lock.withLock {
+        if (bootPending != null && (bootClosed.value || !bootPending())) return@withLock
         if (recoveryOnly && (state.value.trialSeconds > 0 || journal?.hasPending != true)) return@withLock
         if (state.value.checkedAt != null) record(EventKind.RECONNECT)
         val reuseRoot = state.value.connection.let { it.online && it.method == Access.ROOT }
@@ -136,9 +146,12 @@ class DisplayController(
         changes.update { it.copy(connection = it.connection.copy(busy = true), applying = false) }
         try {
             if (epoch != generation.get()) return@withLock
-            var candidate = port(mode)
+            val origin = journal?.recoveryAccess
+            // Preserve explicit choices, including Demo. Auto can retry the original route.
+            val route = if (mode == Access.AUTO && origin != null) origin.method else mode
+            var candidate = port(route)
             var found = safely { candidate.probe() } ?: Connection(mode, problem = Problem.LOST)
-            if (mode == Access.AUTO && (tryRoot || reuseRoot) && (!found.online || found.uid == 2000)) {
+            if (route == Access.AUTO && (tryRoot || reuseRoot) && (!found.online || found.uid == 2000)) {
                 val root = port(Access.ROOT)
                 val result = safely { root.probe() }
                 if (result?.online == true) { candidate = root; found = result }
@@ -153,7 +166,9 @@ class DisplayController(
             countdown?.cancel()
             trialOrigin = null
             val interrupted = journal?.trialBase
-            if (journal?.pendingChange != null && found.colors.matrix) {
+            if (origin != null && !origin.matches(found)) {
+                found = found.copy(recoveryPending=true,problem=if (found.online) Problem.WRONG_UID else found.problem)
+            } else if (journal?.pendingChange != null && found.colors.matrix) {
                 val backend = candidate as ColorPipeline
                 val recovered = safely { backend.rollback() }
                 found = found.observed(recovered ?: Reading(problem=Problem.FILTER))
@@ -170,7 +185,8 @@ class DisplayController(
             }
             if (generation.get() != epoch) return@withLock
             if (journal?.hasPending == true) {
-                found = found.copy(recoveryPending=true,problem=if (found.online) Problem.MISMATCH else found.problem)
+                found = found.copy(recoveryPending=true,problem=if (found.online && found.problem == Problem.NONE)
+                    Problem.MISMATCH else found.problem)
             }
             changes.update { old ->
                 val same = old.connection.method == found.method && old.connection.uid == found.uid
@@ -201,6 +217,7 @@ class DisplayController(
 
     fun select(request: Int, live: Boolean) {
         require(request in 0..200)
+        supersedeBoot()
         val value = state.value.colors.snap(request)
         changes.update { it.copy(selected = value) }
         if (!live || !state.value.connection.usable) return
@@ -213,6 +230,7 @@ class DisplayController(
     suspend fun apply(value: Int, profile: String? = null, expected: Int? = null,
                       tuning: Tuning? = null, expectedColors: Tuning? = null): Boolean {
         require(value in 0..200)
+        supersedeBoot()
         val token = sequence.incrementAndGet()
         val epoch = generation.get()
         finishGesture()
@@ -229,9 +247,29 @@ class DisplayController(
         }
     }
 
+    /** A lost connection before taking the lock can be retried. Never replay a submitted write. */
+    internal suspend fun restoreOnBoot(profile: Profile, pending: () -> Boolean): Boolean? = lock.withLock {
+        fun valid() = !bootClosed.value && pending()
+        if (!valid()) return@withLock false
+        val epoch = generation.get()
+        val current = state.value
+        if (!current.canRestore(profile)) return@withLock null
+        val job = currentCoroutineContext().job
+        try {
+            // Once sent, finish verification and any rollback even if Android stops the job.
+            withContext(NonCancellable) {
+                perform(current.colors.snap(profile.value), profile.id, epoch, null, expected = current.identified,
+                    tuning = profile.tuning, expectedColors = current.colors.tuning,
+                    bootPending = { job.isActive && valid() })
+            }
+        } finally {
+            bootClosed.value = true
+        }
+    }
+
     private suspend fun perform(value: Int, profile: String?, epoch: Long, baseline: Int?,
                                 expected: Int? = null, tuning: Tuning? = null,
-                                expectedColors: Tuning? = null): Boolean {
+                                expectedColors: Tuning? = null, bootPending: (() -> Boolean)? = null): Boolean {
         val old = state.value
         val link = old.connection
         if (!link.usable || generation.get() != epoch || trialOrigin != null || !link.local && journal?.hasPending == true) return false
@@ -259,9 +297,10 @@ class DisplayController(
                 if (!updated.colors.matrix) throw ColorFailure(Problem.NEEDS_MATRIX)
                 if (journal?.approved(requireNotNull(tuning)) != true) throw ColorFailure(Problem.REVIEW)
             }
+            if (bootPending != null && !bootPending()) return false
             if (!link.local && before.value != null && before.value != value) capture(before.value)
             currentCoroutineContext().ensureActive()
-            if (generation.get() != epoch) return false
+            if (generation.get() != epoch || bootPending != null && !bootPending()) return false
             val changed = before.value != value
             if (adjust) {
                 val surface = requireNotNull(pipeline)
@@ -299,12 +338,13 @@ class DisplayController(
                 else -> Problem.MISMATCH
             }
             changes.update { it.copy(connection = link.observed(actual).copy(write = status),
+                selected = if (success && bootPending != null && !bootClosed.value) value else it.selected,
                 confirmed = if (success) value else old.confirmed,
                 uncertain = value.takeIf { status == Write.UNVERIFIED },
                 previous = (baseline ?: before.value)?.takeIf { v -> success && v != value } ?: old.previous,
                 active = profile.takeIf { success }, issue = issue) }
             writeEvidence(status)
-            if (profile != null && success && expected != null) record(EventKind.AUTOMATION)
+            if (profile != null && success && expected != null && bootPending == null) record(EventKind.AUTOMATION)
             if (!success) stopRealtime()
             return success
         } catch (e: ColorFailure) {
@@ -372,6 +412,7 @@ class DisplayController(
     }
 
     suspend fun previewNative(settings: NativeColors): Boolean {
+        supersedeBoot()
         stopRealtime()
         return colorAction { surface ->
             if (journal?.hasPending == true) throw ColorFailure(Problem.EXTERNAL)
@@ -380,6 +421,7 @@ class DisplayController(
     }
 
     suspend fun preview(tuning: Tuning): Boolean {
+        supersedeBoot()
         stopRealtime()
         return colorAction { surface ->
             if (trialOrigin == null && journal?.hasPending == true) throw ColorFailure(Problem.EXTERNAL)

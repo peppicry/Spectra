@@ -4,7 +4,7 @@
 
 Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.4.1](https://github.com/peppicry/Spectra/releases/download/v0.4.1/Spectra-0.4.1-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.4.1) · [Test results](docs/testing.md)
+**[Download Spectra 0.4.2](https://github.com/peppicry/Spectra/releases/download/v0.4.2/Spectra-0.4.2-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.4.2) · [Test results](docs/testing.md)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -53,6 +53,7 @@ When Shizuku runs as the ADB shell, look for **Home → Android filters**. Depen
 
 ## Profiles and shortcuts
 
+- Turn on **Settings → Apply after restart** to bring back your last profile. If it’s gone, Spectra uses your default. After you unlock your phone, Spectra waits up to three minutes for access. Moving the slider or applying another profile cancels the wait.
 - In **Profiles**, edit any of the six presets or create your own. Star a profile to show it on the Home screen.
 - Select **Include screen colors** to save your color adjustments and filter with a profile. Existing saturation profiles leave your other display settings alone. Test imported colors in **Screen colors → Load profile colors** before using them automatically.
 - In **Apps**, tap an app. If Android offers **Only this app** for your connection, you can reduce saturation for that app’s windows without the accessibility service. Set it to 100% and tap **Apply** to clear the adjustment. Some devices expose this filter to the ADB shell while keeping it unavailable to System.

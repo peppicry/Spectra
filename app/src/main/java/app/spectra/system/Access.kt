@@ -27,7 +27,7 @@ interface Transport {
     suspend fun read(): Reading
     suspend fun send(value: Int)
     // Called only if a diagnostic read failed. Never reconnect or request access here.
-    fun accessIssue(): Problem? = null
+    suspend fun accessIssue(): Problem? = null
 }
 
 object Demo : Transport {
@@ -86,9 +86,29 @@ internal fun checkedOutput(args: Array<String>, exit: Int, out: String, err: Str
 // reader on the display queue. Closing the raw descriptors unblocks the workers.
 private fun dispatchIo(block: () -> Unit) = Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable(block))
 
-private suspend fun <T> blockingIo(block: () -> T): T = suspendCancellableCoroutine { result ->
-    dispatchIo { if (result.isActive) result.resumeWith(runCatching(block)) }
+// Binder can outlive the caller's deadline. Limit stalled workers and release a handle
+// even if it arrives after cancellation. Never run descriptor cleanup on the display lock.
+private val commandIo = Dispatchers.IO.limitedParallelism(8)
+private suspend fun <T> blockingIo(discard: (T) -> Unit = {}, block: () -> T): T =
+    suspendCancellableCoroutine { result ->
+        commandIo.dispatch(EmptyCoroutineContext, Runnable {
+            if (!result.isActive) return@Runnable
+            val value = try { block() } catch (e: Throwable) {
+                result.resumeWith(Result.failure(e))
+                return@Runnable
+            }
+            result.resume(value) { _, late, _ -> dispatchIo { runCatching { discard(late) } } }
+        })
+    }
+
+private suspend fun <T> commandDeadline(timeoutMs: Long, block: suspend () -> T): T {
+    val result = withTimeoutOrNull(timeoutMs) { Result.success(block()) }
+        ?: throw IOException("Command timed out")
+    return result.getOrThrow()
 }
+
+internal suspend fun <T> boundedIo(timeoutMs: Long = 5_000, discard: (T) -> Unit = {}, block: () -> T): T =
+    commandDeadline(timeoutMs) { blockingIo(discard,block) }
 
 internal suspend fun processOutput(
     args: Array<String>, matrix: Boolean, timeoutMs: Long,
@@ -98,7 +118,7 @@ internal suspend fun processOutput(
         return withTimeoutOrNull(timeoutMs) {
             val out = async { blockingIo { stdout.collectOutput(matrix,args.last() == "color_display") } }
             val err = async { blockingIo { stderr.collectOutput(false) } }
-            val exit = blockingIo(wait)
+            val exit = blockingIo(block = wait)
             checkedOutput(args,exit,out.await(),err.await())
         } ?: throw IOException("Command timed out")
     } finally {
@@ -108,26 +128,30 @@ internal suspend fun processOutput(
     }
 }
 
-internal suspend fun localOutput(process: Process, args: Array<String>, matrix: Boolean, timeoutMs: Long): String {
-    return processOutput(args,matrix,timeoutMs,process.inputStream,process.errorStream,process::destroy) {
+internal suspend fun localOutput(builder: ProcessBuilder, args: Array<String>, matrix: Boolean,
+                                 timeoutMs: Long): String = commandDeadline(timeoutMs) {
+    val process = blockingIo(Process::destroy) { builder.start() }
+    processOutput(args,matrix,timeoutMs,process.inputStream,process.errorStream,process::destroy) {
         process.outputStream.close()
         process.waitFor()
     }
 }
 
-private suspend fun remote(args: Array<String>, matrix: Boolean): String {
-    val remote = IShizukuService.Stub.asInterface(Shizuku.getBinder()).newProcess(args, null, null)
+private suspend fun remote(args: Array<String>, matrix: Boolean): String = commandDeadline(5_000) {
+    val remote = blockingIo(discard = { it.destroy() }) {
+        IShizukuService.Stub.asInterface(Shizuku.getBinder()).newProcess(args, null, null)
+    }
     var output: InputStream? = null
     val errors: InputStream
     try {
-        output = ParcelFileDescriptor.AutoCloseInputStream(remote.inputStream)
-        errors = ParcelFileDescriptor.AutoCloseInputStream(remote.errorStream)
+        output = blockingIo(InputStream::close) { ParcelFileDescriptor.AutoCloseInputStream(remote.inputStream) }
+        errors = blockingIo(InputStream::close) { ParcelFileDescriptor.AutoCloseInputStream(remote.errorStream) }
     } catch (e: Exception) {
-        runCatching { output?.close() }
+        dispatchIo { runCatching { output?.close() } }
         dispatchIo { runCatching { remote.destroy() } }
         throw e
     }
-    return processOutput(args,matrix,5000,output,errors,remote::destroy) {
+    processOutput(args,matrix,5000,output,errors,remote::destroy) {
         remote.outputStream.close()
         check(remote.waitForTimeout(5, "SECONDS"))
         remote.exitValue()
@@ -138,18 +162,25 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
     private var identity: Int? = null
     private fun authorized() = Shizuku.pingBinder() &&
         Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-    private fun service() = runCatching {
-        SystemServiceHelper.getSystemService(SERVICE)?.takeIf { it.pingBinder() && it.interfaceDescriptor == TOKEN }
-    }.getOrNull()
+    private suspend fun service() = boundedIo {
+        SystemServiceHelper.getSystemService(SERVICE)?.takeIf { it.pingBinder() }?.also {
+            check(it.interfaceDescriptor == TOKEN)
+        }
+    }
     override suspend fun probe(): Connection {
         val initial = Connection(if (systemOnly) Access.SYSTEM else Access.SHIZUKU)
-        if (!Shizuku.pingBinder()) return initial.copy(problem = Problem.NO_SERVICE)
-        if (!authorized()) return initial.copy(problem = Problem.PERMISSION, canRequest = true)
-        val uid = Shizuku.getUid()
+        val verified = boundedIo {
+            when {
+                !Shizuku.pingBinder() -> initial.copy(problem = Problem.NO_SERVICE)
+                !authorized() -> initial.copy(problem = Problem.PERMISSION, canRequest = true)
+                else -> initial.copy(uid = Shizuku.getUid())
+            }
+        }
+        val uid = verified.uid ?: return verified
         identity = uid
         if (systemOnly && uid != 1000) return initial.copy(uid = uid, problem = Problem.WRONG_UID)
         val c = initial.copy(method = if (uid == 1000) Access.SYSTEM else Access.SHIZUKU, uid = uid)
-        val raw = service()
+        val raw = safely { service() }
         val status = read()
         if (raw == null && status.value == null && status.problem != Problem.FILTER) {
             val check = safely { remote(arrayOf("/system/bin/service", "check", SERVICE), false) }
@@ -157,12 +188,14 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
         }
         return c.copy(online = true, read = status)
     }
-    private fun guard() = check(authorized() && Shizuku.getUid() == identity)
-    override fun accessIssue(): Problem? = when {
-        !Shizuku.pingBinder() -> Problem.NO_SERVICE
-        !authorized() -> Problem.PERMISSION
-        Shizuku.getUid() != identity -> Problem.LOST
-        else -> null
+    private suspend fun guard() = boundedIo { check(authorized() && Shizuku.getUid() == identity) }
+    override suspend fun accessIssue(): Problem? = boundedIo {
+        when {
+            !Shizuku.pingBinder() -> Problem.NO_SERVICE
+            !authorized() -> Problem.PERMISSION
+            Shizuku.getUid() != identity -> Problem.LOST
+            else -> null
+        }
     }
     override suspend fun read(): Reading {
         guard()
@@ -189,14 +222,16 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
             verifyReply(remote(fallback, false))
             return
         }
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(TOKEN)
-            data.payload()
-            check(ShizukuBinderWrapper(raw).transact(code, data, reply, 0))
-            if (reply.dataAvail() >= 4) reply.readException()
-        } finally { reply.recycle(); data.recycle() }
+        boundedIo {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(TOKEN)
+                data.payload()
+                check(ShizukuBinderWrapper(raw).transact(code, data, reply, 0))
+                if (reply.dataAvail() >= 4) reply.readException()
+            } finally { reply.recycle(); data.recycle() }
+        }
     }
 }
 class SystemAccess : ShizukuAccess(true)
@@ -208,12 +243,12 @@ catch (_: Exception) { null }
 /** Only closed operations, with validated numeric values and package identifiers. */
 class RootAccess : Transport, ColorPort {
     private var lost = false
-    override fun accessIssue() = if (lost) Problem.LOST else null
+    override suspend fun accessIssue() = if (lost) Problem.LOST else null
     private suspend fun call(args: Array<String>, matrix: Boolean = false): String {
         require(args.all { it.matches(Regex("[a-zA-Z0-9_./:+-]+")) })
         val command = "test \"$(/system/bin/id -u)\" = 0 && exec " + args.joinToString(" ")
         return try {
-            localOutput(ProcessBuilder("su", "-c", command).start(),args,matrix,12_000)
+            localOutput(ProcessBuilder("su", "-c", command),args,matrix,12_000)
                 .also { if (matrix) lost = false }
         } catch (e: Exception) {
             if (matrix && e !is CancellationException) lost = true

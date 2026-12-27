@@ -38,15 +38,21 @@ The [color pipeline](../app/src/main/java/app/spectra/system/ColorPipeline.kt) c
 
 The [Android framework](https://android.googlesource.com/platform/frameworks/base/%2B/refs/heads/master/services/core/java/com/android/server/display/color/DisplayTransformManager.java#154) also writes this matrix when color filters change. Spectra checks the last owned state before restoring it. The on-device journal is separate from profile exports.
 
-Spectra estimates whether the confirmation controls will stay legible by sampling shades of gray through the combined matrix. The check accounts for clipping, saturation and the measured Extra dim factor. Panel brightness and ambient light still affect what you see.
+Spectra estimates whether the confirmation controls will stay legible by sampling shades of gray through the combined matrix. The check accounts for clipping, saturation and the measured Extra dim factor. When you test an Android filter, Spectra checks the result again using the strength reported by the display service. That strength can differ from the slider position. Panel brightness and ambient light still affect what you see.
+
+### After a restart
+
+If **Apply after restart** is on, a [one-time job](../app/src/main/java/app/spectra/system/BootProfileJob.kt) waits for access for up to three minutes after Spectra receives the boot broadcast. The Shizuku connection callback wakes it up. A few spaced checks cover missed callbacks. Spectra reads the current value, applies the last profile or the default, then checks the result. It skips the write when the screen already matches. A new adjustment or an automatic profile switch takes priority.
 
 ### Interrupted changes
 
 Before a color trial or a profile change that replaces the screen matrix, Spectra saves the starting state and the expected steps on the device. It reads the display back after each change. If the final check fails, it tries to undo both steps in reverse order. It won't write over a matrix it can't identify. For Android filters, it restores the settings it changed and leaves other edits alone.
 
-The 12-second countdown runs in the app. A separate [Android alarm](https://developer.android.com/develop/background-work/services/alarms) can start recovery if the process exits. Android can delay that alarm. Spectra also checks for unfinished work after an update, a reboot or a new connection. If you force stop the app, open it again. If access was revoked, restore access and reconnect first.
+The [local journal](../app/src/main/java/app/spectra/data/ScreenJournal.kt) records the active method and effective UID with the values needed for recovery. In Automatic mode, Spectra tries the original method. It checks the current connection against that record before restoring anything. Older entries lack these fields and still use the display and settings checks. The journal stays out of exports.
 
-Command timeouts cover both output streams and the process itself. If Spectra can't read its settings, it retries three times. **Try again** reopens the same store without clearing your data.
+The 12-second countdown runs in the app. A separate [Android alarm](https://developer.android.com/develop/background-work/services/alarms/schedule) can start [recovery](../app/src/main/java/app/spectra/system/RecoveryReceiver.kt) if the process exits. Each background attempt has up to a minute to reconnect, restore and read back the result. If the journal still has a pending change, Spectra requests another attempt with increasing delays. Android controls when these tasks run. Spectra also checks after an update, a reboot or a new connection. If you force stop the app, open it again. If access was revoked, restore access and reconnect first.
+
+Command timeouts cover process creation, both output streams and the wait for exit. Spectra limits how long the display queue waits for a Binder call. Android can still finish a submitted call after that deadline. If Spectra can't read its settings, it retries three times. **Try again** reopens the same store without clearing your data.
 
 The [display controller](../app/src/main/java/app/spectra/system/DisplayController.kt) tracks the slider position, the requested value, the last confirmed value and the current reading separately. Values are stored in hundredths. During a drag, the controller keeps the most recent pending value and waits 100 ms between writes. It discards requests that belong to an old connection.
 

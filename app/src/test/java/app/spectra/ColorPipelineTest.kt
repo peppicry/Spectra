@@ -21,7 +21,11 @@ class ColorPipelineTest {
         override fun approved(tuning: Tuning) = tuning.neutral || tuning in confirmed
         override fun approve(tuning: Tuning) { confirmed += tuning }
     }
-    private inner class Port(val uid: Int = 1000): Transport, ColorPort {
+    private inner class Port(val uid: Int = 1000, val method: Access = when (uid) {
+        0 -> Access.ROOT
+        2000 -> Access.SHIZUKU
+        else -> Access.SYSTEM
+    }): Transport, ColorPort {
         var config = Composition(base)
         var external: String? = null
         var app = 100
@@ -33,7 +37,11 @@ class ColorPipelineTest {
         var onSend: (() -> Unit)? = null
         var readsUntilFailure = -1
         var native = NativeColors(1,9,null)
-        override suspend fun probe() = Connection(if (uid==2000) Access.SHIZUKU else Access.SYSTEM,uid,true)
+        var extremeDimming = false
+        private val strength get() = if (native.level != 16) 30 else if (extremeDimming) 100 else 35
+        private val coefficients get() = if (extremeDimming) listOf(0f,-1.1f,1.1980144f)
+            else listOf(-.4429953456f,-.2434077725f,.9809063061f)
+        override suspend fun probe() = Connection(method,uid,true)
         override suspend fun read() = MatrixReader.read(query(ColorRequest.Screen))
         override suspend fun send(value: Int) {
             check(!deny)
@@ -56,7 +64,7 @@ class ColorPipelineTest {
                 .joinToString("") { row -> row.joinToString(",","[","]") { String.format(Locale.US,"%.3f",it) } } + "]"
             ColorRequest.Help -> "set-saturation LEVEL\nset-layer-saturation LEVEL CALLER_PACKAGE TARGET_PACKAGE"
             ColorRequest.Mode -> "0"
-            is ColorRequest.Coefficients -> "-0.4429953456\n-0.2434077725\n0.9809063061"
+            is ColorRequest.Coefficients -> coefficients.joinToString(" ")
             is ColorRequest.Setting -> {
                 val args=request.args
                 val key=DisplaySetting.entries.single { it.key == args[5] }
@@ -73,7 +81,7 @@ class ColorPipelineTest {
                     }
                     val dim=when {
                         !native.enabled -> 1f
-                        native.level == 16 -> dimFactor(35,listOf(-.4429953456f,-.2434077725f,.9809063061f))!!
+                        native.level == 16 -> dimFactor(strength,coefficients)!!
                         else -> base.dim
                     }
                     config=config.copy(base=config.base.copy(dim=dim),androidInversion=native.inverted)
@@ -83,7 +91,7 @@ class ColorPipelineTest {
             ColorRequest.Report -> "Global saturation:\n    Activated: "+(config.percent<100)+
                 "\nApp Saturation:\n    my.target:\n        0:\n            mSaturationLevels: {"+
                 (if (app==100) "" else "app.spectra="+app)+"}\nReduce bright colors:\n    Activated: "+native.enabled+
-                "\n    mStrength = "+(if (native.level==16) 35 else 30)+"\n"
+                "\n    mStrength = "+strength+"\n"
             is ColorRequest.Relative -> {
                 shell++
                 config=config.copy(percent=request.args.last().toInt())
@@ -215,6 +223,19 @@ class ColorPipelineTest {
         assertTrue(ctrl.endTrial(true))
         assertEquals(Composition(base),port.config)
         assertEquals(0,port.matrices)
+    }
+
+    @Test fun excessiveEffectiveDimmingIsUndoneEvenWhenTheSliderLooksSafe() = runTest {
+        val port = Port(2000).apply { extremeDimming = true }
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SHIZUKU)
+        val before = port.native
+        assertFalse(ctrl.previewNative(before.copy(level=16)))
+        assertEquals(Problem.UNSAFE,ctrl.state.value.issue)
+        assertEquals(before,port.native)
+        assertEquals(Composition(base),port.config)
+        assertFalse(journal.hasPending)
     }
 
     @Test fun panelSettingsRequireAnExistingKeyAndRestoreOnTimeout() = runTest {
@@ -447,6 +468,46 @@ class ColorPipelineTest {
         assertEquals(red,p.config.tuning)
     }
 
+    @Test fun recoveryRequiresTheOriginalMethodAndUidEvenWhenTheMatrixMatches() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.AUTO)
+        assertTrue(ctrl.preview(red))
+        ctrl.disconnect()
+        assertEquals(RecoveryAccess(Access.SYSTEM,1000), journal.recoveryAccess)
+        for (different in listOf(Port(2000),Port(1000,Access.SHIZUKU),Port(1001,Access.SYSTEM))) {
+            different.config = port.config
+            val other = DisplayController(backgroundScope,{},{},journal){different}
+            other.connect(Access.AUTO,recoveryOnly = true)
+            assertTrue(other.state.value.connection.recoveryPending)
+            assertEquals(0,different.matrices)
+            assertTrue(journal.hasPending)
+        }
+        ctrl.connect(Access.AUTO,recoveryOnly = true)
+        assertEquals(Composition(base),port.config)
+        assertFalse(journal.hasPending)
+    }
+
+    @Test fun autoRecoversRootTransactionThroughTheRecordedRoute() = runTest {
+        val root = Port(0)
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){root}
+        ctrl.connect(Access.ROOT)
+        assertTrue(ctrl.preview(red))
+        ctrl.disconnect()
+        assertEquals(RecoveryAccess(Access.ROOT,0),journal.recoveryAccess)
+        val routes = mutableListOf<Access>()
+        val next = DisplayController(backgroundScope,{},{},journal){ mode ->
+            routes += mode
+            if (mode == Access.ROOT) root else Port(2000)
+        }
+        next.connect(Access.AUTO,recoveryOnly = true)
+        assertEquals(listOf(Access.ROOT),routes)
+        assertFalse(journal.hasPending)
+        assertEquals(Composition(base),root.config)
+    }
+
     @Test fun restartAtEitherStepOfProfileWriteRestoresBoth() = runTest {
         val original = Composition(base)
         val target = Composition(base.copy(saturation=145),red)
@@ -497,10 +558,15 @@ class ColorPipelineTest {
         ctrl.connect(Access.SHIZUKU)
         val original = p.native
         assertTrue(ctrl.previewNative(original.copy(level=16,inversion=1)))
+        assertEquals(RecoveryAccess(Access.SHIZUKU,2000),j.recoveryAccess)
         p.deny=true
         advanceTimeBy(13000)
         assertTrue(j.hasPending)
         p.deny=false
+        val other = Port(2000,Access.SYSTEM).also { it.native = p.native }
+        DisplayController(backgroundScope,{},{},j){other}.connect(Access.AUTO,recoveryOnly=true)
+        assertEquals(p.native,other.native)
+        assertTrue(j.hasPending)
         DisplayController(backgroundScope,{},{},j){p}.connect(Access.SHIZUKU,recoveryOnly=true)
         assertEquals(original,p.native)
         assertFalse(j.hasPending)

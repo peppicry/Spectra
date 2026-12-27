@@ -139,7 +139,7 @@
     <string name="langs">Sistema,Português (Brasil),English,Deutsch</string>
     <string name="startup">Aplicar último perfil ao iniciar</string>
     <string name="boot">Aplicar após reinicialização</string>
-    <string name="boot_note">Exige acesso ao iniciar o sistema. Usa o último perfil ou o padrão.</string>
+    <string name="boot_note">Aguarda o acesso por até 3 minutos e aplica o último perfil ou o padrão.</string>
     <string name="advanced">Acesso avançado</string>
     <string name="data">Dados</string>
     <string name="import_settings">Importar configurações</string>
@@ -246,7 +246,7 @@
     <string name="dim_help">Escurece a imagem mesmo com o brilho da tela no mínimo.</string>
     <string name="screen_trial">Testar na tela</string>
     <string name="keep_screen">Manter</string>
-    <string name="trial_note">Restaurando em %1$d s</string>
+    <string name="trial_note">%1$d s para confirmar</string>
     <string name="trial_help">Teste as cores na tela inteira por 12 segundos. A saturação fica como está.</string>
     <string name="screen_source">Carregar valores do Laboratório</string>
     <string name="screen_open">Editar cores da tela</string>

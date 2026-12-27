@@ -139,7 +139,7 @@
     <string name="langs">System,Português (Brasil),English,Deutsch</string>
     <string name="startup">Apply last profile on launch</string>
     <string name="boot">Apply after restart</string>
-    <string name="boot_note">Requires access at boot. Uses the last profile or the default.</string>
+    <string name="boot_note">Waits up to 3 minutes for access, then applies the last profile or the default.</string>
     <string name="advanced">Advanced access</string>
     <string name="data">Data</string>
     <string name="import_settings">Import settings</string>
@@ -246,7 +246,7 @@
     <string name="dim_help">Dims the picture even at the lowest screen brightness.</string>
     <string name="screen_trial">Test on screen</string>
     <string name="keep_screen">Keep</string>
-    <string name="trial_note">Reverting in %1$d s</string>
+    <string name="trial_note">%1$d s left to confirm</string>
     <string name="trial_help">Test the colors on your entire screen for 12 seconds. Saturation stays as it is.</string>
     <string name="screen_source">Load Lab values</string>
     <string name="screen_open">Edit screen colors</string>

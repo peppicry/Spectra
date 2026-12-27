@@ -56,8 +56,21 @@ data class ColorStatus(
         ?: (value+direction).coerceIn(0,200)
 }
 
+/** Effective route for a single unfinished operation. This is never an access grant. */
+data class RecoveryAccess(val method: Access, val uid: Int) {
+    init { require(method != Access.AUTO && method != Access.DEMO && uid >= 0) }
+    fun matches(link: Connection) = link.online && method == link.method && uid == link.uid
+    companion object {
+        fun from(link: Connection): RecoveryAccess? {
+            if (!link.online || link.local || link.method == Access.AUTO) return null
+            return link.uid?.takeIf { it >= 0 }?.let { RecoveryAccess(link.method, it) }
+        }
+    }
+}
+
 /** Only these exact states can belong to a two-step write or a live trial. */
-data class DisplayChange(val original: Composition, val start: Composition, val target: Composition) {
+data class DisplayChange(val original: Composition, val start: Composition, val target: Composition,
+                         val access: RecoveryAccess? = null) {
     init {
         require(listOf(original,start,target).all { it.percent == 100 && !it.androidInversion &&
             it.base.dim == original.base.dim })
@@ -75,6 +88,7 @@ interface ColorStore {
     var owned: Composition?
     var trialBase: Tuning?
     val hasPending get() = pendingChange != null || pendingNative != null || trialBase != null
+    val recoveryAccess get() = pendingChange?.access ?: pendingNative?.access
     fun approved(tuning: Tuning): Boolean
     fun approve(tuning: Tuning)
 
@@ -93,6 +107,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     var status = ColorStatus()
         private set
     private var shell = false
+    private var access: RecoveryAccess? = null
     private var relativeAvailable = false
     private var layersAvailable = false
     private var current: Composition? = null
@@ -115,6 +130,9 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     override suspend fun probe(): Connection {
         val link = device.probe()
         if (!link.online) return link
+        access = RecoveryAccess.from(link)
+        if (journal.recoveryAccess?.matches(link) == false)
+            return link.copy(recoveryPending = true, problem = Problem.WRONG_UID)
         shell = link.uid == 2000
         if (shell) native = safely { nativeState() }
         if (shell && journal.pendingNative != null && native != null) {
@@ -178,7 +196,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     override suspend fun read() = observe(inspecting=false)
 
     // A diagnostic read must never recover a pending trial or edit the recovery journal.
-    override fun accessIssue() = device.accessIssue()
+    override suspend fun accessIssue() = device.accessIssue()
 
     suspend fun inspect() = observe(inspecting=true)
 
@@ -226,7 +244,8 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         }
     }
 
-    private suspend fun verifyNative(target: NativeColors, reference: Composition): Reading {
+    private suspend fun verifyNative(target: NativeColors, reference: Composition,
+                                     checkLegibility: Boolean = false): Reading {
         val found = nativeState()
         native = found
         if (found != target) throw ColorFailure(Problem.MISMATCH)
@@ -238,6 +257,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
                 (info.strength != -1) == target.enabled) {
                 val next = reference.copy(base=reference.base.copy(dim=gain),androidInversion=target.inverted)
                 if (next.matches(MatrixReader.raw(port.query(ColorRequest.Screen)))) {
+                    if (checkLegibility && !next.readable()) throw ColorFailure(Problem.UNSAFE)
                     journal.owned = next.takeIf { it.modified }
                     update(next,info)
                     return Reading(next.factor,Problem.NONE)
@@ -262,10 +282,11 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
                     throw ColorFailure(Problem.UNSAFE)
             }
         }
-        journal.pendingNative = NativeTrial(before,target,reference)
+        journal.pendingNative = NativeTrial(before,target,reference, requireNotNull(access))
         try {
             changeSettings(before,target)
-            return verifyNative(target,reference)
+            // The service's effective dim strength can differ from the stored slider position.
+            return verifyNative(target,reference,checkLegibility = true)
         } catch (e: Exception) {
             safely { endNative(false) }
             throw e
@@ -274,7 +295,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
 
     suspend fun endNative(keep: Boolean): Reading {
         val trial = journal.pendingNative ?: throw ColorFailure(Problem.EXTERNAL)
-        if (!shell) throw ColorFailure(Problem.DENIED)
+        if (!shell || trial.access != null && trial.access != access) throw ColorFailure(Problem.DENIED)
         val currentKeys = nativeState()
         val conflict = DisplaySetting.entries.any {
             currentKeys[it] != trial.test[it] && currentKeys[it] != trial.previous[it]
@@ -291,7 +312,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             journal.pendingNative = null
             throw ColorFailure(Problem.EXTERNAL)
         }
-        val verified = verifyNative(if (keep) trial.test else trial.previous,trial.base)
+        val verified = verifyNative(if (keep) trial.test else trial.previous,trial.base,checkLegibility = keep)
         journal.pendingNative = null
         return verified
     }
@@ -318,12 +339,13 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         val target = start.copy(tuning=tuning,base=start.base.copy(saturation=value))
         if (!tuning.neutral && (!start.copy(tuning=tuning).readable() || !target.readable()))
             throw ColorFailure(Problem.UNSAFE)
-        journal.pendingChange = DisplayChange(prior?.original ?: start,start,target)
+        journal.pendingChange = DisplayChange(prior?.original ?: start,start,target,requireNotNull(access))
     }
 
     /** Restore only an observed step of our own operation. Never copy a foreign matrix. */
     suspend fun rollback(): Reading {
         val change = journal.pendingChange ?: throw ColorFailure(Problem.EXTERNAL)
+        if (change.access != null && change.access != access) throw ColorFailure(Problem.WRONG_UID)
         val baseline = change.original
         val read = read()
         val observed = current ?: throw ColorFailure(Problem.UNREADABLE)

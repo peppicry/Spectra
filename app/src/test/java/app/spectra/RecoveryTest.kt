@@ -4,6 +4,8 @@ package app.spectra
 import app.spectra.data.RecordReader
 import app.spectra.data.Records
 import app.spectra.system.processOutput
+import app.spectra.system.boundedIo
+import app.spectra.system.recoverAttempt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -15,6 +17,42 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class RecoveryTest {
+    @Test fun slowRecoveryCanFinishAndStopsOnceTheJournalIsClear() = runTest {
+        var pending = true
+        repeat(5) {
+            assertTrue(recoverAttempt({ pending }) { delay(12_000) })
+        }
+        assertFalse(recoverAttempt({ pending }) { delay(24_000); pending = false })
+        assertFalse(recoverAttempt({ pending }) { fail("Unexpected recovery") })
+        assertEquals(84_000L,currentTime)
+    }
+
+    @Test fun stuckRecoveryReschedulesAndExternalCancellationIsNotSwallowed() = runTest {
+        assertTrue(recoverAttempt({ true }) { awaitCancellation() })
+        assertEquals(60_000L,currentTime)
+        assertTrue(recoverAttempt({ true }) { throw IOException() })
+        assertNull(withTimeoutOrNull(1_000) { recoverAttempt({ true }) { awaitCancellation() } })
+    }
+
+    @Test(timeout=5000) fun blockedStartReleasesTheQueueAndClosesALateHandle() = runBlocking {
+        val release = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val started = CountDownLatch(1)
+        try {
+            val failure = runCatching {
+                boundedIo(300,discard = { _: String -> closed.countDown() }) {
+                    started.countDown()
+                    release.await(4,TimeUnit.SECONDS)
+                    "late"
+                }
+            }
+            assertTrue(failure.exceptionOrNull() is IOException)
+            assertEquals(0L,started.count)
+            assertEquals("next",boundedIo(1000) { "next" })
+        } finally { release.countDown() }
+        assertTrue(closed.await(1,TimeUnit.SECONDS))
+    }
+
     @Test fun storageRetriesTransientFailureAndReportsPermanentFailure() = runTest {
         val expected = Records(original=137,ready=true)
         var reads = 0

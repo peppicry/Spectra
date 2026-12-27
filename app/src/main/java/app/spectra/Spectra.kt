@@ -22,6 +22,7 @@ class Spectra : Application() {
             repo.catalog { if (it.find(id) != null && id != it.last) it.copy(last = id) else it }
         }, journal = journal,
             user = android.os.Process.myUserHandle().hashCode(),
+            cancelBoot = { launchIO { cancelBootProfile() } },
             profileColors = { repo.state.value.catalog.find(it)?.tuning })
     }
     @Volatile private var started = false
@@ -58,13 +59,18 @@ class Spectra : Application() {
         if (mode != Access.DEMO) controller.connect(mode,recoveryOnly=true)
     }
 
+    internal suspend fun connectForBoot(mode: Access, pending: () -> Boolean) {
+        started = true // Binder and permission callbacks can now reconnect while the job waits.
+        controller.connect(mode, bootPending = pending)
+    }
+
     suspend fun start(fromActivity: Boolean) {
         val records = repo.ready()
         val initial = !started
         started = true
         if (initial || !controller.state.value.applying) controller.connect(records.prefs.access)
-        if (fromActivity && firstLaunch.getAndSet(false) && records.prefs.startup) {
-            records.catalog.find(records.catalog.last)?.let { controller.apply(it.value, it.id) }
+        if (fromActivity && firstLaunch.getAndSet(false)) {
+            records.startupProfile(controller.state.value)?.let { controller.apply(it.value, it.id) }
         }
     }
 }
@@ -87,7 +93,9 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     }
     fun inspect() = app.launchIO { app.controller.inspect() }
     fun request() {
-        runCatching { Shizuku.requestPermission(11) }.onFailure { refresh() }
+        app.launchIO {
+            if (safely { boundedIo { Shizuku.requestPermission(11) } } == null) refresh()
+        }
     }
     fun save(edit: (Preferences) -> Preferences) = app.launchIO {
         val before = app.repo.ready().prefs

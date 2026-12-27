@@ -52,11 +52,10 @@ fun Spectra.integrations() {
     }
 }
 
-private suspend fun Spectra.invokeControl(action: String?, id: String? = null, boot: Boolean = false) =
+private suspend fun Spectra.invokeControl(action: String?, id: String? = null) =
     operation.withLock {
         val records = repo.ready()
         val c = records.catalog
-        if (boot && !records.prefs.boot) return@withLock
         start(false)
         val d = controller.state.value
         val live = d.current
@@ -64,7 +63,6 @@ private suspend fun Spectra.invokeControl(action: String?, id: String? = null, b
         val p = when (action) {
             NEXT -> if (pool.isEmpty()) null else pool[(pool.indexOfFirst { it.id == d.active }+1) % pool.size]
             PROFILE -> c.find(id)
-            Intent.ACTION_BOOT_COMPLETED -> c.find(c.last) ?: c.find(c.standard)
             else -> null
         }
         val target = when (action) {
@@ -72,8 +70,8 @@ private suspend fun Spectra.invokeControl(action: String?, id: String? = null, b
             DOWN -> live?.let { d.colors.step(it,-1) }
             else -> p?.value
         }
-        val success = target != null && (!boot || d.connection.online) && controller.apply(target,p?.id)
-        if (!boot) withContext(Dispatchers.Main) {
+        val success = target != null && controller.apply(target,p?.id)
+        withContext(Dispatchers.Main) {
             val text = when {
                 target == null || !success -> getString(R.string.unavailable)
                 d.connection.local -> getString(R.string.demo_applied)
@@ -147,16 +145,11 @@ class RestartReceiver : BroadcastReceiver() {
         app.launchIO {
             try {
                 withTimeoutOrNull(8500) {
-                    if (app.journal.hasPending) {
-                        RecoveryReceiver.schedule(app)
-                        app.recoverDisplay()
-                        if (app.journal.hasPending) return@withTimeoutOrNull
-                    }
+                    if (app.journal.hasPending) RecoveryReceiver.enqueue(app)
                     if (intent.action != Intent.ACTION_BOOT_COMPLETED) return@withTimeoutOrNull
-                    if (!app.repo.ready().prefs.boot) return@withTimeoutOrNull
-                    if (app.repo.ready().prefs.access in listOf(Access.SHIZUKU,Access.SYSTEM,Access.AUTO))
-                        withTimeoutOrNull(3500) { while (!rikka.shizuku.Shizuku.pingBinder()) delay(250) }
-                    app.invokeControl(intent.action,boot = true)
+                    val records = app.repo.ready()
+                    val profile = records.bootProfile() ?: return@withTimeoutOrNull
+                    app.scheduleBootProfile(profile, records.prefs.access)
                 }
             } finally { pending.finish() }
         }
