@@ -92,22 +92,39 @@ val Symbol.icon get() = when (this) {
 @Composable fun Toggle(label: Int, checked: Boolean, note: String? = null, enabled: Boolean = true,
                        change: (Boolean) -> Unit) {
     val pulse = feedback()
-    ListItem(content = { Text(s(label)) },
-        supportingContent = note?.let { { Text(it,style=MaterialTheme.typography.bodySmall) } },
-        trailingContent = {
-            Switch(checked, null, enabled = enabled, thumbContent = if (expressive && checked) ({
-                Glyph(R.drawable.ic_check,modifier=Modifier.size(16.dp))
-            }) else null)
-        },
+    ListItem(content = { Text(s(label),style=controlTitle) },
+        supportingContent = note?.let { { Text(it,style=detailStyle) } },
+        trailingContent = { SpectraSwitch(checked, null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         enabled = enabled,modifier = Modifier.toggleable(checked, enabled, Role.Switch) { pulse(); change(it) })
 }
+
+// A null handler leaves the entire action, including accessibility, with the parent row.
+@Composable
+internal fun SpectraSwitch(checked: Boolean, change: ((Boolean) -> Unit)?,
+                          modifier: Modifier = Modifier, enabled: Boolean = true) {
+    if (!expressive) {
+        Switch(checked,change,modifier,enabled=enabled)
+        return
+    }
+    val neutral = legible(cs.outline,cs.surfaceContainerHighest,3f)
+    Switch(checked,change,modifier,enabled=enabled,
+        colors=SwitchDefaults.colors(
+            checkedTrackColor=cs.primary, checkedThumbColor=cs.onPrimary, checkedIconColor=cs.primary,
+            uncheckedTrackColor=cs.surfaceContainerHighest, uncheckedThumbColor=neutral,
+            uncheckedBorderColor=neutral),
+        thumbContent=if (checked) ({
+            Glyph(R.drawable.ic_check,modifier=Modifier.size(16.dp).testTag("checkedThumb"))
+        }) else null)
+}
+
 @Composable fun Pick(label: Int, choices: List<String>, index: Int,
                      mark: (@Composable (Int) -> Unit)?=null, pick: (Int) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         ListItem(leadingContent = if (expressive && mark!=null) ({ mark(index) }) else null,
-            content = { Text(s(label)) }, supportingContent = { Text(choices[index],style=MaterialTheme.typography.bodyMedium) },
+            content = { Text(s(label),style=controlTitle) },
+            supportingContent = { Text(choices[index],style=if (expressive) detailStyle else MaterialTheme.typography.bodyMedium) },
             trailingContent = { Glyph(R.drawable.ic_expand_more,tint=if (menu) cs.primary else cs.onSurfaceVariant,
                 modifier=if (expressive) Modifier.rotate(expansionAngle(menu)) else Modifier) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),

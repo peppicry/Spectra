@@ -108,7 +108,7 @@ internal fun ScreenColorEditor(
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(s(R.string.screen_live),style=MaterialTheme.typography.labelLarge,
                             color=if (live) cs.primary else cs.onSurfaceVariant)
-                        Switch(live,null,enabled=enabled)
+                        SpectraSwitch(live,null,enabled=enabled)
                     }
                 }
             }

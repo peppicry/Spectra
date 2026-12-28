@@ -211,7 +211,7 @@ private fun Shortcut(icon: Int, title: Int, active: Boolean, modifier: Modifier,
                 active -> R.string.quick_on
                 else -> R.string.quick_off
             })
-            Text(note,style=MaterialTheme.typography.bodySmall.copy(lineBreak=LineBreak.Heading),
+            Text(note,style=detailStyle.copy(lineBreak=LineBreak.Heading),
                 color=legible(ink.copy(alpha=.78f).compositeOver(fill),fill))
         }
     }
@@ -243,7 +243,7 @@ private fun SettingsTile(facet: Facet, modifier: Modifier, note: String?, wide: 
         val label: @Composable () -> Unit = {
             Text(title,color=palette.text,style=if (wide && !largeText) MaterialTheme.typography.titleLarge
                 else MaterialTheme.typography.titleMedium)
-            if (note!=null) Text(note,color=palette.detail,style=MaterialTheme.typography.bodySmall)
+            if (note!=null) Text(note,Modifier.padding(top=2.dp),color=palette.detail,style=detailStyle)
         }
         if (wide) Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(14.dp)) {

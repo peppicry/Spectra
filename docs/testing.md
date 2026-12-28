@@ -1,5 +1,13 @@
 # Spectra test results
 
+## 0.5.1
+
+Build 11 passed 118 [unit tests](../app/src/test/java/app/spectra) and 39 [Android tests](../app/src/androidTest/java/app/spectra). The Android 16 emulator restarted during the first run and later closed during a test. We reran the interrupted batches and counted each passing test once. Lint reported 27 warnings, one suggestion and no errors.
+
+The [new interface tests](../app/src/androidTest/java/app/spectra/ExpressivePolishTest.kt) cover the connection label in English, German and Brazilian Portuguese, text scaling up to 160% and a list of 400 sample apps. They also check that tapping a switch in the list leaves the profile picker closed.
+
+We measured scrolling on a phone at 120 Hz with animation scales set to 0.5×. This run used the same interface in a preview APK still labeled 0.5.0 (build 10). Android flagged 16 of 871 frames in eight swipes, compared with 17 of 874 in the published 0.5.0. That difference is too small to draw a conclusion about speed.
+
 ## 0.5.0
 
 Build 10 passed 118 [unit tests](../app/src/test/java/app/spectra) and 33 [Android tests](../app/src/androidTest/java/app/spectra). The Android tests ran in three batches on an Android 16 emulator. Lint reported 27 warnings, one suggestion and no errors. The APK passed the alignment check and uses the same signing certificate as 0.4.3.

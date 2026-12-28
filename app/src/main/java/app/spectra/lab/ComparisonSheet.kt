@@ -207,7 +207,7 @@ internal fun ComparisonSheet(model: MainModel,catalog: Catalog,initial: String,l
                             Row(Modifier.fillMaxWidth().heightIn(min=56.dp).clickable { mark=!mark },
                                 verticalAlignment=Alignment.CenterVertically) {
                                 Text(s(R.string.compare_detail),Modifier.weight(1f))
-                                Switch(mark,{ mark=it })
+                                SpectraSwitch(mark,{ mark=it })
                             }
                             if (b!=null) {
                                 FlowRow(horizontalArrangement=Arrangement.spacedBy(18.dp)) {

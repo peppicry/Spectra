@@ -89,24 +89,30 @@ internal fun CheckLabel(check: Check) {
 }
 
 @Composable
-internal fun ConnectionSummary(c: Connection) {
-    val status = c.linkState
-    val accent = checkColor(when (status) {
+internal fun LinkState.accent() = checkColor(when (this) {
         LinkState.ONLINE -> Check.AVAILABLE
         LinkState.CHECKING -> Check.CHECKING
         LinkState.LIMITED -> Check.INCOMPATIBLE
         LinkState.FAILED -> Check.FAILED
         else -> Check.UNAVAILABLE
     })
+
+internal val LinkState.icon get() = when (this) {
+    LinkState.ONLINE -> R.drawable.ic_link
+    LinkState.LIMITED,LinkState.FAILED -> R.drawable.ic_warning
+    LinkState.DEMO -> R.drawable.ic_visibility
+    LinkState.CHECKING -> R.drawable.ic_refresh
+    LinkState.OFFLINE -> R.drawable.ic_link_off
+}
+
+@Composable
+internal fun ConnectionSummary(c: Connection) {
+    val status = c.linkState
+    val accent = status.accent()
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         if (c.busy) CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
-        else Glyph(when (status) {
-            LinkState.ONLINE -> R.drawable.ic_link
-            LinkState.LIMITED,LinkState.FAILED -> R.drawable.ic_warning
-            LinkState.DEMO -> R.drawable.ic_visibility
-            else -> R.drawable.ic_link_off
-        },tint=accent)
+        else Glyph(status.icon,tint=accent)
         Column(Modifier.weight(1f)) {
             Text(if (c.readAttempt > 0) s(R.string.access_retrying) else s(status.label),
                 style=MaterialTheme.typography.titleMedium,color=accent)

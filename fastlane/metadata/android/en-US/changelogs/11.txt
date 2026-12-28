@@ -1,0 +1,1 @@
+In Expressive, the Apps tab now highlights each app in the color of its assigned profile. The connection status on Home adapts to your text size and the space beside the Spectra logo.

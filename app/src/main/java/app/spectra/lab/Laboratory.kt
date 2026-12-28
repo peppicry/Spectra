@@ -169,10 +169,10 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
         onCustom(it)
     },verticalAlignment=Alignment.CenterVertically) {
         Text(s(R.string.matrix),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-        Switch(custom,null)
+        SpectraSwitch(custom,null)
     }
     Reveal(custom) {
-        Text(s(R.string.rgb_hint),style = MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
+        Text(s(R.string.rgb_hint),style = detailStyle,color=cs.onSurfaceVariant)
         MatrixFields(cells,coefficient) { onCells(it) }
         OutlinedButton({ focus.clearFocus(); onCells(defaults.cells) },
             Modifier.fillMaxWidth().padding(top=8.dp),enabled=coefficient != identity) {

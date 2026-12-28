@@ -103,7 +103,8 @@ import kotlinx.coroutines.launch
                                 if (catalog.standard == p.id) s(R.string.default_label) else null,
                                 if (p.tuning != null) s(R.string.screen_colors) else null,
                                 if (count > 0) pluralStringResource(R.plurals.app_count, count, count) else null)
-                                .joinToString(" · "), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                .joinToString(" · "), style = (if (expressive) detailStyle else MaterialTheme.typography.bodyMedium)
+                                    .copy(fontFeatureSettings = "tnum"),
                                 color = legible(cs.onSurfaceVariant,surface))
                         }
                         Action(if (p.favorite) R.drawable.ic_star else R.drawable.ic_star_outline,

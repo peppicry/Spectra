@@ -98,7 +98,8 @@ fun UpdateSheet(model: MainModel, options: UpdateOptions, dismiss: () -> Unit) {
                     Panel {
                         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val offer = state.offer
-                            Text(s(R.string.update_version_installed,BuildConfig.VERSION_NAME),color = cs.onSurfaceVariant)
+                            Text(s(R.string.update_version_installed,BuildConfig.VERSION_NAME),color = cs.onSurfaceVariant,
+                                style=if (expressive) detailStyle else LocalTextStyle.current)
                             if (offer != null) Text(s(R.string.update_version,offer.name),
                                 color = cs.primary,style = MaterialTheme.typography.headlineSmall)
                             Text(statusLabel(state,options.beta), style = MaterialTheme.typography.titleMedium,
@@ -111,7 +112,7 @@ fun UpdateSheet(model: MainModel, options: UpdateOptions, dismiss: () -> Unit) {
                             }
                             if (state.checked > 0) Text(s(R.string.update_check_time,
                                 DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(state.checked))),
-                                color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                color = cs.onSurfaceVariant, style = detailStyle)
                             if (state.scheduleFailed) Text(s(R.string.update_schedule_error),color = cs.error)
                             if (offer != null && !state.busy && offer.asset != null && state.stage != Stage.INVALID) {
                                 Button({

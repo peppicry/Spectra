@@ -89,7 +89,7 @@ internal val Problem.label get() = when (this) {
     val twoColumns = expanded && (!expressive || windowWidthDp() >= 156f + 2f * (194f + 96f * font))
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(if (expressive) 9.dp else 12.dp)) {
-        if (!inlineStatus()) ConnectionBadge(link,access)
+        if (!expressive && !inlineStatus()) ConnectionBadge(link,access)
         if (paused) {
             Preview(state.current ?: 100,state.current)
             Text(s(R.string.paused_hold),style=MaterialTheme.typography.titleMedium)

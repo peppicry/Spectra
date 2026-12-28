@@ -21,6 +21,16 @@ import androidx.graphics.shapes.toPath
 
 internal val expressive: Boolean @Composable get() = LocalOptions.current.expressiveDesign
 
+// Keep Material's normal weight for supporting text. The system can still
+// increase font weight and scale, independently of the card titles.
+internal val controlTitle @Composable get() =
+    if (expressive) MaterialTheme.typography.titleMedium else LocalTextStyle.current
+
+internal val detailStyle @Composable get() = MaterialTheme.typography.bodySmall.let {
+    if (expressive) it.copy(fontWeight=FontWeight.Normal,letterSpacing=MaterialTheme.typography.bodyMedium.letterSpacing)
+    else it
+}
+
 // Only change theme values. Keep a single composition tree so that drafts, routes
 // and focus survive a preview, a cancellation or a change of window size.
 @Composable

@@ -24,11 +24,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import app.spectra.R
+import app.spectra.system.Connection
 
 enum class Page(val label: Int, val icon: Int) {
     HOME(R.string.home, R.drawable.ic_tune), PROFILES(R.string.profiles, R.drawable.ic_layers),
     APPS(R.string.apps, R.drawable.ic_apps), SETTINGS(R.string.settings, R.drawable.ic_settings)
 }
+
+internal val wordmarkWidth = 184.dp
+internal val wordmarkGap = 8.dp
 
 @Composable
 internal fun SpectraWordmark() {
@@ -36,7 +40,7 @@ internal fun SpectraWordmark() {
     val prism = painterResource(R.drawable.prism)
     val letters = painterResource(R.drawable.spectra_wordmark)
     val ink = ColorFilter.tint(cs.onSurface)
-    Canvas(Modifier.padding(end=8.dp).width(184.dp).aspectRatio(616f / 122f)
+    Canvas(Modifier.padding(end=wordmarkGap).width(wordmarkWidth).aspectRatio(616f / 122f)
         .testTag("spectraWordmark").semantics { contentDescription = name; heading() }) {
         val unit = size.width / 616f
         // Remove the transparent launcher margins. Keep the two shapes on one shared scale.
@@ -51,7 +55,8 @@ internal fun SpectraWordmark() {
 
 @Composable
 fun Navigation(current: Page, navigate: (Page) -> Unit, snackbar: SnackbarHostState,
-               actions: @Composable RowScope.() -> Unit, screen: @Composable (Page, Boolean) -> Unit) {
+               actions: @Composable RowScope.() -> Unit, connection: (@Composable () -> Connection)? = null,
+               access: () -> Unit = {}, screen: @Composable (Page, Boolean) -> Unit) {
     val windows = currentWindowAdaptiveInfoV2()
     val wide = windows.windowSizeClass.isWidthAtLeastBreakpoint(600)
     val expanded = windows.windowSizeClass.isWidthAtLeastBreakpoint(840) ||
@@ -85,12 +90,20 @@ fun Navigation(current: Page, navigate: (Page) -> Unit, snackbar: SnackbarHostSt
                 val title = if (current == Page.HOME) R.string.app_name else current.label
                 val colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background,
                     scrolledContainerColor = cs.surface)
-                if (scroll == null) {
+                if (current == Page.HOME && expressive && connection != null) {
+                    ExpressiveHomeBar(connection(),access,actions)
+                } else if (scroll == null) {
                     TopAppBar(title = {
                         if (current == Page.HOME) SpectraWordmark()
                         else Text(s(title), style = MaterialTheme.typography.headlineSmall)
                     },
-                        colors = colors, actions = actions)
+                        colors = colors, actions = {
+                            if (current == Page.HOME && connection != null) {
+                                if (inlineStatus()) ConnectionBadge(connection(),access)
+                                else Action(R.drawable.ic_link,R.string.access_detail,onClick=access)
+                            }
+                            actions()
+                        })
                 } else {
                     LargeTopAppBar(title = { Text(s(title), style = MaterialTheme.typography.headlineMedium) },
                         expandedHeight = 114.dp, colors = colors, scrollBehavior = scroll, actions = actions)

@@ -116,7 +116,7 @@ private fun Group(title: Int, detail: String, changed: Boolean, expanded: Boolea
         Column(Modifier.weight(1f)) {
             Text(s(title),style=MaterialTheme.typography.titleMedium,color=tint?.text ?: LocalContentColor.current)
             val hint = if (changed) cs.primary else cs.onSurfaceVariant
-            Text(detail,style=MaterialTheme.typography.bodySmall,color=if (expressive) legible(hint,background) else hint)
+            Text(detail,style=detailStyle,color=if (expressive) legible(hint,background) else hint)
         }
         Glyph(R.drawable.ic_expand_more,tint=if (tint!=null) tint.accent
             else if (expanded) cs.primary else cs.onSurfaceVariant,modifier=Modifier.rotate(expansionAngle(expanded)))
@@ -175,5 +175,5 @@ internal fun Adjustment(title: Int, n: Int, scale: Scale, change: (Int) -> Unit)
         else -> null
     }
     if (hint != null) Text(s(hint),Modifier.fillMaxWidth().padding(bottom=6.dp),
-        style=MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
+        style=detailStyle,color=cs.onSurfaceVariant)
 }

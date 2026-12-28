@@ -24,7 +24,7 @@ import app.spectra.system.togglePause
 import kotlinx.coroutines.*
 
 @Composable private fun Entry(text: Int, icon: Int, note: String? = null, click: () -> Unit) {
-    ListItem(content = { Text(s(text)) }, leadingContent = {
+    ListItem(content = { Text(s(text),style=controlTitle) }, leadingContent = {
         if (expressive) ToneMark(icon,when (text) {
             R.string.export_settings, R.string.export_profiles -> Facet.DATA
             R.string.import_settings, R.string.import_profiles -> Facet.GENERAL
@@ -33,7 +33,7 @@ import kotlinx.coroutines.*
         })
         else Glyph(icon,tint=cs.onSurfaceVariant)
     },
-        supportingContent = note?.let { { Text(it,style=MaterialTheme.typography.bodySmall) } },
+        supportingContent = note?.let { { Text(it,style=detailStyle) } },
         trailingContent = { Glyph(R.drawable.ic_chevron_right,tint=cs.onSurfaceVariant) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable(onClick = click))
 }
@@ -126,8 +126,9 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
             Facet.ABOUT -> {
                 item {
                     Panel {
-                        ListItem(content = { Text(s(R.string.app_name)) },
-                            supportingContent = { Text(s(R.string.build_info,BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE)) },
+                        ListItem(content = { Text(s(R.string.app_name),style=controlTitle) },
+                            supportingContent = { Text(s(R.string.build_info,BuildConfig.VERSION_NAME,BuildConfig.VERSION_CODE),
+                                style=if (expressive) detailStyle else LocalTextStyle.current) },
                             leadingContent = { Glyph(R.drawable.prism, tint = Color.Unspecified, modifier = Modifier.size(52.dp)) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent))
                         Entry(R.string.licenses,R.drawable.ic_menu_book) { licenses = true }

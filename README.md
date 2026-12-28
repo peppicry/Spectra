@@ -4,7 +4,7 @@
 
 Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.5.0](https://github.com/peppicry/Spectra/releases/download/v0.5.0/Spectra-0.5.0-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.5.0) · [Test results](docs/testing.md#050)
+**[Download Spectra 0.5.1](https://github.com/peppicry/Spectra/releases/download/v0.5.1/Spectra-0.5.1-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.5.1) · [Test results](docs/testing.md#051)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">

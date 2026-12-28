@@ -72,12 +72,10 @@ class MainActivity : AppCompatActivity() {
                     if (sheet == "diagnostics") {
                         DiagnosticsScreen(model,records) { sheet = "" }
                     } else pages.SaveableStateProvider("main") {
-                        Navigation(page, { page = it }, snackbar, actions = {
+                        Navigation(page, { page = it }, snackbar,
+                            connection = { model.display.collectAsStateWithLifecycle().value.connection },
+                            access = { sheet = "access" }, actions = {
                             if (page == Page.HOME) {
-                                if (inlineStatus()) {
-                                    val display by model.display.collectAsStateWithLifecycle()
-                                    ConnectionBadge(display.connection) { sheet = "access" }
-                                } else Action(R.drawable.ic_link, R.string.access_detail) { sheet = "access" }
                                 Box {
                                     Action(R.drawable.ic_more_vert, R.string.more) { menu = true }
                                     SpectraMenu(menu, { menu = false }) {
