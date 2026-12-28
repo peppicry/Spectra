@@ -48,7 +48,12 @@
     <string name="lost">Conexão perdida. Reconecte para continuar.</string>
     <string name="denied">Falha na operação. Verifique o acesso e reconecte.</string>
     <string name="mismatch">A tela não confirmou o valor solicitado.</string>
-    <string name="filter">Há várias telas ou outros filtros de cor. A leitura é inconclusiva.</string>
+    <string name="filter">Não foi possível isolar a saturação. Outra tela ou um filtro de cor pode afetar a leitura.</string>
+    <string name="access_inconclusive">Inconclusiva</string>
+    <string name="access_retrying">Reconectando</string>
+    <string name="access_retry_detail">Verificando o acesso e a saturação. Tentativa %1$d de %2$d.</string>
+    <string name="diage_retry">Leitura inconclusiva. Nova conexão com o Shizuku iniciada.</string>
+    <string name="diage_recovered">Leitura restabelecida em %1$s.</string>
     <string name="unreadable">Leitura do sistema indisponível</string>
     <string name="external">O valor mudou fora do Spectra. O ajuste atual foi preservado.</string>
     <string name="untested">Não testado</string>

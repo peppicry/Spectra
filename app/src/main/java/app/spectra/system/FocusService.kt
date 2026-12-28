@@ -37,7 +37,10 @@ class FocusService : AccessibilityService() {
         observing = app.launchIO {
             app.repo.state.first { it.ready }
             if (app.repo.state.value.prefs.automation) app.start(false)
-            combine(app.repo.state, app.controller.state.map {
+            // A read-only retry is not a focus change. Keep the current app until the final result.
+            combine(app.repo.state, app.controller.state.filter {
+                !it.inspecting && it.connection.readAttempt == 0
+            }.map {
                 it.connection.online && !it.connection.busy && it.identified != null &&
                     it.connection.write != Write.REFUSED
             }.distinctUntilChanged()) { data, ready -> Triple(data.prefs, data.catalog, ready && data.ready) }

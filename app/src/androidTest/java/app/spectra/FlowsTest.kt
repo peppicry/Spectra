@@ -338,6 +338,33 @@ class FlowsTest {
         verify.assertIsEnabled()
     }
 
+    @Test fun accessPanelShowsReadRetryAndReleasesControlsWhenTheReadingReturns() {
+        val link = Connection(Access.SYSTEM,1000,true,read=Reading(problem=Problem.FILTER))
+        val state = MutableStateFlow(DisplayState(link.copy(busy=true,readAttempt=1),checkedAt=1L))
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                SpectraTheme(Preferences(motion=false,haptics=false)) {
+                    AccessPanel(Access.SYSTEM,state,{},reconnect={ error("Unexpected reconnect") },
+                        inspect={ error("Unexpected read") },configure={ error("Unexpected change") },
+                        diagnostics={},dismiss={})
+                }
+            }
+        }
+        find(R.string.access_retrying).assertIsDisplayed()
+        tag("checkCompatibility").assertIsNotEnabled()
+        tag("reconnect").assertIsNotEnabled()
+        tag("compatibilityResult").assertTextEquals(rule.activity.getString(R.string.access_retry_detail,1,3))
+        rule.runOnIdle { state.value = DisplayState(link,checkedAt=2L) }
+        tag("compatibilityResult").assertTextEquals(text(R.string.filter))
+        tag("checkCompatibility").assertIsEnabled()
+        rule.runOnIdle { state.value = DisplayState(link.copy(read=Reading(120,Problem.NONE)),checkedAt=3L) }
+        find(R.string.access_connected).assertIsDisplayed()
+        find(R.string.access_retrying).assertDoesNotExist()
+        tag("compatibilityResult").assertTextEquals(text(R.string.access_read_only))
+        tag("reconnect").assertIsEnabled()
+        tag("checkCompatibility").assertIsEnabled()
+    }
+
     @Test fun screenColorsBadgeDistinguishesConfirmedAndTemporaryColors() {
         val link = Connection(Access.SYSTEM,1000,true,read=Reading(130,Problem.NONE),
             colors=ColorStatus(tuning=Tuning(listOf(120,100,100,100)),matrix=true))
@@ -510,8 +537,9 @@ class FlowsTest {
     }
 
     @Test fun liveColorsKeepTheLastEditWhileTheDisplayIsBusy() {
-        val connection = Connection(Access.SYSTEM,1000,true,colors=ColorStatus(matrix=true))
-        val state = MutableStateFlow(DisplayState(connection))
+        val connection = Connection(Access.SYSTEM,1000,true,read=Reading(120,Problem.NONE),
+            colors=ColorStatus(matrix=true))
+        val state = MutableStateFlow(DisplayState(connection.copy(read=Reading(problem=Problem.FILTER))))
         val writes = mutableListOf<Tuning>()
         val first = Job()
         val records = Records(prefs=Preferences(motion=false,haptics=false))
@@ -536,6 +564,8 @@ class FlowsTest {
             }
         }
         val toggle = tag("liveScreenColors")
+        toggle.assertDoesNotExist()
+        rule.runOnIdle { state.value = DisplayState(connection) }
         val top = toggle.assertIsOff().fetchSemanticsNode().boundsInRoot.top
         find(R.string.edit_light).performScrollTo().performClick()
         find(R.string.dim_help).performScrollTo().assertIsDisplayed()

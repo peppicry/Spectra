@@ -87,7 +87,7 @@ class DisplayController(
         countdown?.cancel()
         generation.incrementAndGet()
         sequence.incrementAndGet()
-        changes.update { it.copy(connection = it.connection.copy(online = false, busy = false,
+        changes.update { it.copy(connection = it.connection.copy(online = false, busy = false, readAttempt = 0,
             recoveryPending = it.connection.recoveryPending || it.trialSeconds > 0,
             read = Reading(), write = Write.UNKNOWN, problem = Problem.LOST), applying = false,
             active = null, issue = Problem.LOST, trialSeconds = 0, inspecting = false,
@@ -95,7 +95,76 @@ class DisplayController(
         record(EventKind.LOST)
     }
 
-    /** Read only the active transport. In particular, never start su or a recovery from demo mode. */
+    /** Called under the display lock. Rebuild only the active Shizuku route, without running
+     * connect(), starting su, asking for permission or replaying a display change. */
+    private suspend fun recoverReading(failed: Connection, epoch: Long): Connection {
+        if (!failed.online || failed.local || failed.read.value != null || failed.recoveryPending ||
+            generation.get() != epoch || state.value.trialSeconds > 0 || journal?.hasPending == true) return failed
+
+        fun unavailable(problem: Problem) = Connection(failed.method,problem = problem,
+            canRequest = problem == Problem.PERMISSION)
+        suspend fun checkAccess(route: Transport) = try { route.accessIssue() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { Problem.LOST }
+        if (failed.uid == null || failed.method != Access.SYSTEM && failed.method != Access.SHIZUKU)
+            return checkAccess(transport)?.let(::unavailable) ?: failed
+
+        var last = failed
+        val initial = state.value.connection
+        try {
+            return withTimeoutOrNull(7_500L) {
+                val issue = checkAccess(transport)
+                if (issue == Problem.PERMISSION || issue == Problem.WRONG_UID)
+                    return@withTimeoutOrNull unavailable(issue)
+                if (generation.get() != epoch) return@withTimeoutOrNull failed
+                if (issue != null) last = unavailable(issue)
+                record(EventKind.READ_RETRY)
+                for ((index, pause) in READ_RETRY_DELAYS.withIndex()) {
+                    if (generation.get() != epoch) break
+                    changes.update { d ->
+                        if (generation.get() != epoch) d
+                        else d.copy(connection = failed.copy(busy = true, readAttempt = index + 1))
+                    }
+                    delay(pause)
+                    if (generation.get() != epoch || journal?.hasPending == true) break
+                    val candidate = port(failed.method)
+                    val found = safely {
+                        if (candidate is ColorPipeline) candidate.probe(readOnly = true) else candidate.probe()
+                    } ?: continue
+                    if (generation.get() != epoch) break
+                    if (!found.online) {
+                        last = unavailable(found.problem)
+                        if (found.problem == Problem.PERMISSION || found.problem == Problem.WRONG_UID ||
+                            found.problem == Problem.NO_COMPOSITOR) break
+                        continue
+                    }
+                    if (found.uid != failed.uid || found.method != failed.method)
+                        return@withTimeoutOrNull unavailable(Problem.LOST)
+                    if (found.recoveryPending || journal?.hasPending == true) break
+                    val changed = checkAccess(candidate)
+                    if (changed != null) {
+                        last = unavailable(changed)
+                        if (changed == Problem.PERMISSION || changed == Problem.WRONG_UID) break
+                        continue
+                    }
+                    last = found.copy(write = failed.write)
+                    if (found.read.value != null && generation.get() == epoch) {
+                        transport = candidate
+                        record(EventKind.READ_RECOVERED,found.read.value)
+                        break
+                    }
+                }
+                last
+            } ?: last
+        } finally {
+            changes.update { d ->
+                if (d.connection.readAttempt == 0 || generation.get() != epoch) d
+                else d.copy(connection = initial)
+            }
+        }
+    }
+
+    /** Inspect the current access method. Never run a rollback or request a new permission. */
     suspend fun inspect(): Boolean {
         if (!lock.tryLock()) return false
         val epoch = generation.get()
@@ -107,26 +176,23 @@ class DisplayController(
             val result = if (link.online && !link.local) safely {
                 pipeline?.inspect() ?: transport.read()
             } else null
-            val read = result ?: Reading()
-            val lost = if (link.online && read.value == null) safely { transport.accessIssue() } else null
+            val actual = recoverReading(link.observed(result ?: Reading()),epoch)
             if (generation.get() != epoch) return false
-            val actual = when {
-                lost != null -> Connection(link.method,problem=lost,canRequest=lost == Problem.PERMISSION,
-                    recoveryPending=link.recoveryPending)
-                result != null -> link.observed(read)
-                else -> link.copy(read=read)
-            }
+            val read = actual.read
+            val lost = link.online && !actual.online
             changes.update {
                 if (generation.get() != epoch) return@update it
-                val follow = it.selected == old.identified && read.value != null
+                val follow = it.selected == (old.current ?: 100) && read.value != null
                 it.copy(connection=actual, checkedAt=System.currentTimeMillis(),
-                    active=it.active.takeIf { lost == null && (link.local ||
+                    issue=if (read.value != null && (it.issue == Problem.FILTER || it.issue == Problem.UNREADABLE))
+                        Problem.NONE else it.issue,
+                    active=it.active.takeIf { !lost && (link.local ||
                         read.value != null && read.value == old.identified && actual.colors.tuning == old.colors.tuning) },
-                    saturationWrite=if (lost != null) Write.UNKNOWN else it.saturationWrite,
-                    previousRestore=if (lost != null) Write.UNKNOWN else it.previousRestore,
-                    selected=if (follow) requireNotNull(read.value) else it.selected)
+                    saturationWrite=if (lost) Write.UNKNOWN else it.saturationWrite,
+                    previousRestore=if (lost) Write.UNKNOWN else it.previousRestore,
+                    selected=if (follow) actual.colors.snap(requireNotNull(read.value)) else it.selected)
             }
-            if (lost != null) record(EventKind.LOST)
+            if (lost) record(EventKind.LOST)
             if (link.online && read.value == null) record(EventKind.READ_FAILED)
             return read.value != null
         } finally {
@@ -140,7 +206,8 @@ class DisplayController(
         if (bootPending != null && (bootClosed.value || !bootPending())) return@withLock
         if (recoveryOnly && (state.value.trialSeconds > 0 || journal?.hasPending != true)) return@withLock
         if (state.value.checkedAt != null) record(EventKind.RECONNECT)
-        val reuseRoot = state.value.connection.let { it.online && it.method == Access.ROOT }
+        val prior = state.value
+        val reuseRoot = prior.connection.let { it.online && it.method == Access.ROOT }
         val epoch = generation.incrementAndGet()
         sequence.incrementAndGet()
         changes.update { it.copy(connection = it.connection.copy(busy = true), applying = false) }
@@ -188,13 +255,17 @@ class DisplayController(
                 found = found.copy(recoveryPending=true,problem=if (found.online && found.problem == Problem.NONE)
                     Problem.MISMATCH else found.problem)
             }
+            if (!recoveryOnly) found = recoverReading(found,epoch)
+            if (generation.get() != epoch) return@withLock
             changes.update { old ->
-                val same = old.connection.method == found.method && old.connection.uid == found.uid
-                val keep = same && found.colors.tuning == old.colors.tuning &&
+                if (generation.get() != epoch) return@update old
+                val same = prior.connection.method == found.method && prior.connection.uid == found.uid
+                val keep = same && found.colors.tuning == prior.colors.tuning &&
                     (found.local || found.read.value != null && found.read.value == old.confirmed)
-                val status = if (keep && found.online) found.copy(write = old.connection.write) else found
-                DisplayState(status, selected = status.colors.snap(if (same && (!old.connection.busy || old.selected != 100)
-                    && old.selected != old.current) old.selected else found.read.value ?: old.selected),
+                val status = if (keep && found.online) found.copy(write = prior.connection.write) else found
+                val draft = old.selected != prior.selected || same && old.selected != prior.current &&
+                    (prior.current != null || old.selected != 100)
+                DisplayState(status, selected = status.colors.snap(if (draft) old.selected else found.read.value ?: old.selected),
                     confirmed = old.confirmed.takeIf { same }, previous = old.previous.takeIf { same },
                     active = old.active.takeIf { keep }, requested = old.requested.takeIf { same },
                     uncertain = old.uncertain.takeIf { same && found.read.value == null },
@@ -283,13 +354,22 @@ class DisplayController(
         }
         changes.update { it.copy(applying = true, requested = value, issue = Problem.NONE) }
         try {
-            val before = if (link.local) Reading(old.current, Problem.NONE) else transport.read()
+            val before = if (link.local) Reading(old.current, Problem.NONE) else safely { transport.read() } ?: Reading()
             val updated = link.observed(before)
-            if (before.problem == Problem.FILTER || expected != null && expected != before.value ||
+            if (!link.local && before.value == null) {
+                // A failed preflight invalidates this request. A later successful read only
+                // makes the controls available for a new, explicit adjustment.
+                val checked = recoverReading(updated,epoch)
+                changes.update { if (generation.get() != epoch) it else
+                    it.copy(connection=checked,active=null,checkedAt=System.currentTimeMillis(),
+                        issue=if (checked.online) checked.read.problem else checked.problem) }
+                if (checked.read.value == null) record(EventKind.READ_FAILED)
+                return false
+            }
+            if (expected != null && expected != before.value ||
                 expectedColors != null && expectedColors != updated.colors.tuning || updated.colors.tuning != link.colors.tuning ||
                 updated.colors.shellMax != link.colors.shellMax) {
-                changes.update { it.copy(connection = updated, active = null,
-                    issue = if (before.problem == Problem.FILTER) Problem.FILTER else Problem.EXTERNAL) }
+                changes.update { it.copy(connection = updated, active = null, issue = Problem.EXTERNAL) }
                 return false
             }
             val adjust = !link.local && tuning != null && tuning != updated.colors.tuning
@@ -315,7 +395,9 @@ class DisplayController(
             if (changed || link.local) transport.send(value)
             if (!link.local && changed) delay(55)
             if (generation.get() != epoch) return false
-            val actual = transport.read()
+            val after = link.observed(safely { transport.read() } ?: Reading())
+            val checked = if (rollback == null) recoverReading(after,epoch) else after
+            val actual = checked.read
             if (generation.get() != epoch) return false
             val success = link.local || (actual.value == value &&
                 (!adjust || pipeline?.status?.tuning == tuning))
@@ -337,7 +419,7 @@ class DisplayController(
                 actual.value == null -> Problem.UNREADABLE
                 else -> Problem.MISMATCH
             }
-            changes.update { it.copy(connection = link.observed(actual).copy(write = status),
+            changes.update { it.copy(connection = checked.copy(write = status),
                 selected = if (success && bootPending != null && !bootClosed.value) value else it.selected,
                 confirmed = if (success) value else old.confirmed,
                 uncertain = value.takeIf { status == Write.UNVERIFIED },
@@ -350,8 +432,10 @@ class DisplayController(
         } catch (e: ColorFailure) {
             writeEvidence(Write.REFUSED)
             val observed = if (rollback == null) safely { transport.read() } ?: Reading() else Reading()
+            val checked = if (rollback == null) recoverReading(link.observed(observed),epoch)
+                else link.observed(observed)
             if (generation.get() == epoch)
-                changes.update { it.copy(connection = link.observed(observed),issue=e.reason, active=null) }
+                changes.update { it.copy(connection = checked,issue=e.reason, active=null) }
             stopRealtime()
             return false
         } catch (e: CancellationException) {
@@ -395,9 +479,10 @@ class DisplayController(
             throw e
         } catch (e: Exception) {
             val check = safely { surface.read() } ?: Reading()
+            val checked = recoverReading(link.observed(check),epoch)
             if (epoch == generation.get()) changes.update {
                 val pending = it.trialSeconds == 0 && journal?.hasPending == true
-                it.copy(connection = it.connection.observed(check).copy(recoveryPending=pending),
+                it.copy(connection = checked.copy(recoveryPending=pending),
                     issue = (e as? ColorFailure)?.reason ?: Problem.DENIED)
             }
             false

@@ -1,5 +1,19 @@
 # Spectra test results
 
+## 0.4.3
+
+Build 9 passed 99 [unit tests](../app/src/test/java/app/spectra) and 21 [Android tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt). Lint reported 25 warnings, one suggestion and no errors. The APK passed the alignment check and uses the same signing certificate as 0.4.2.
+
+The [read recovery tests](../app/src/test/java/app/spectra/ReadRecoveryTest.kt) used simulated services. They covered a missing reading, conflicting results, a revoked permission, a change of UID and a connection that stopped responding. When the first read after an adjustment failed, the service received the adjustment only once.
+
+On the emulator, we turned on **Real-time adjustment** in the signed 0.4.2 app and installed 0.4.3 over it. The switch stayed on. With Shizuku absent, **Reconnect** left the service warning visible and the button available.
+
+On a phone, 0.4.2 reported limited access even though Shizuku had System permissions. After the update, 0.4.3 read 1.20 without a new permission request. The update restarted the app, so that observation alone doesn’t explain the earlier failure.
+
+We then used Android’s shell to turn on a separate saturation filter at 99% while Spectra was running. We restored the filter to 100% shortly after tapping **Refresh**. The event log showed the reading recover at 1.20 two seconds after the first inconclusive result, in the same app process.
+
+With the filter on for eight seconds, Diagnostics showed **Inconclusive** and a dash for the current value. After we removed the filter, one refresh brought back 1.20. Using the controls in Spectra, we raised saturation to 1.21 and returned it to 1.20. All 16 entries in the display matrix matched the starting values. Shizuku stayed authorized throughout the phone tests.
+
 ## 0.4.2
 
 All 84 [unit tests](../app/src/test/java/app/spectra) and 20 [Android tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt) passed on build 8. The Android suite ran on an emulator. Lint reported 25 warnings, one suggestion and no errors. The APK passed the alignment check and uses the same signing certificate as 0.4.1.

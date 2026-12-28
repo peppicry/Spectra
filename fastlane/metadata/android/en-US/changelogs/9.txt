@@ -1,0 +1,1 @@
+If Spectra loses the saturation reading, it checks the Shizuku connection and tries again up to three times. The controls come back as soon as the reading returns. Diagnostics now shows “Inconclusive” when Spectra can’t isolate saturation.

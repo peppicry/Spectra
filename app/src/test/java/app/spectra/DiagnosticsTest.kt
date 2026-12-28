@@ -126,7 +126,7 @@ class DiagnosticsTest {
         val shell = Connection(Access.SHIZUKU,2000,true,read=Reading(problem=Problem.FILTER))
         assertEquals(Check.INCOMPATIBLE,shell.availability(Access.SYSTEM))
         assertEquals(Check.UNTESTED,shell.availability(Access.ROOT))
-        assertEquals(Check.INCOMPATIBLE,DisplayState(shell).capabilities(false).read)
+        assertEquals(Check.INCONCLUSIVE,DisplayState(shell).capabilities(false).read)
         assertEquals("8.0",oneUiVersion("80000"))
         assertEquals("6.1.1",oneUiVersion("60101"))
         assertNull(oneUiVersion(""))

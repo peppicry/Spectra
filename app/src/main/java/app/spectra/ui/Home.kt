@@ -46,7 +46,11 @@ internal val Problem.label get() = when (this) {
     Problem.EXTERNAL -> R.string.external
     else -> app.spectra.problemMessage(this)
 }
+@Composable internal fun Connection.retryHint() =
+    s(R.string.access_retry_detail,readAttempt,READ_RETRY_DELAYS.size)
+
 @Composable fun Connection.status() = when (linkState) {
+    LinkState.CHECKING -> s(if (readAttempt > 0) R.string.access_retrying else R.string.access_connecting)
     LinkState.ONLINE -> s(R.string.connected,activeName())
     LinkState.DEMO -> s(R.string.demo_short)
     else -> s(linkState.label)
@@ -197,7 +201,9 @@ internal val Problem.label get() = when (this) {
             !link.local && state.identified == null -> R.string.unreadable
             else -> null
         }
-        if (warning != null) Text(s(warning), Modifier.padding(horizontal = 18.dp).padding(bottom = 8.dp),
+        if (link.readAttempt > 0 || warning != null) Text(
+            if (link.readAttempt > 0) link.retryHint() else s(requireNotNull(warning)),
+            Modifier.padding(horizontal = 18.dp).padding(bottom = 8.dp),
             color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.12f || windowWidthDp() < 350
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),

@@ -4,7 +4,7 @@
 
 Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.4.2](https://github.com/peppicry/Spectra/releases/download/v0.4.2/Spectra-0.4.2-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.4.2) · [Test results](docs/testing.md)
+**[Download Spectra 0.4.3](https://github.com/peppicry/Spectra/releases/download/v0.4.3/Spectra-0.4.3-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.4.3) · [Test results](docs/testing.md)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -27,6 +27,8 @@ The slider runs from **0.00** (grayscale) to **2.00**, in steps of 0.01. **1.00*
 **UID 2000** means Shizuku is using the ADB shell. The slider follows the available range. For example, with a base of 1.20, 95% gives about 1.14. Choose **Restore → Base value** to remove the reduction. To raise saturation above the base, select **System (UID 1000)** for `app.spectra` in Shizuku if available, then reopen Spectra.
 
 If you already have root access, you can select **Root** in Spectra instead.
+
+If Spectra loses the saturation reading, it checks the Shizuku connection and tries again up to three times. If **Settings → Diagnostics** still shows **Inconclusive**, another display or a color filter may be affecting the reading. After disconnecting the display or turning off the filter, tap **Refresh**.
 
 ## Check your first adjustment
 

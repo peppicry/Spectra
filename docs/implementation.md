@@ -8,7 +8,11 @@ Android’s [SurfaceFlinger](https://android.googlesource.com/platform/framework
 
 The [reader](../app/src/main/java/app/spectra/domain/Saturation.kt) estimates a common brightness multiplier from the three RGB row sums. It then derives saturation from the diagonal and checks the result against every matrix entry. This is how it can distinguish a uniform reduction in brightness from a reduction in saturation.
 
-If the output contains several matrices or an incompatible filter, Spectra can’t isolate the saturation setting. The app leaves the filter in place. If there is no reading at all, the diagnostics show that the system value is unavailable.
+If several matrices or another filter prevent Spectra from isolating saturation, Diagnostics shows **Inconclusive**. Spectra leaves the filter in place.
+
+With Shizuku, a missing or ambiguous reading triggers up to three more checks. Spectra waits 300 ms, 700 ms and 1.5 seconds between attempts. The checks share a 7.5-second limit. Each attempt uses the same access method and checks the permission and effective UID with the running service. A revoked permission requires your approval again.
+
+The controls become available as soon as Spectra gets a valid reading. If a check fails before an adjustment, tap **Apply** again once the value returns. If the command already went through, Spectra reads the result without sending it again. When a color test or a restore is pending, the normal recovery procedure takes priority.
 
 ### Diagnostics
 

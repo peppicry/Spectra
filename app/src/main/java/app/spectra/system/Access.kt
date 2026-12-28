@@ -1,6 +1,5 @@
 package app.spectra.system
 
-import android.content.pm.PackageManager
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import app.spectra.domain.*
@@ -11,14 +10,17 @@ import java.io.InputStream
 import java.io.IOException
 import kotlin.coroutines.EmptyCoroutineContext
 
+internal val READ_RETRY_DELAYS = listOf(300L,700L,1_500L)
+
 data class Connection(
     val method: Access = Access.DEMO, val uid: Int? = null, val online: Boolean = false,
     val problem: Problem = Problem.NONE, val read: Reading = Reading(),
     val write: Write = Write.UNKNOWN, val busy: Boolean = false, val canRequest: Boolean = false,
-    val colors: ColorStatus = ColorStatus(), val recoveryPending: Boolean = false
+    val colors: ColorStatus = ColorStatus(), val recoveryPending: Boolean = false,
+    val readAttempt: Int = 0
 ) {
     val local get() = method == Access.DEMO
-    val usable get() = !busy && (local || online && !recoveryPending && read.problem != Problem.FILTER &&
+    val usable get() = !busy && (local || online && !recoveryPending && read.value != null &&
         (!colors.relative || colors.shellMax != null))
 }
 
@@ -26,7 +28,7 @@ interface Transport {
     suspend fun probe(): Connection
     suspend fun read(): Reading
     suspend fun send(value: Int)
-    // Called only if a diagnostic read failed. Never reconnect or request access here.
+    // Check an existing session without requesting permission or making a display change.
     suspend fun accessIssue(): Problem? = null
 }
 
@@ -137,9 +139,9 @@ internal suspend fun localOutput(builder: ProcessBuilder, args: Array<String>, m
     }
 }
 
-private suspend fun remote(args: Array<String>, matrix: Boolean): String = commandDeadline(5_000) {
+private suspend fun IShizukuService.remote(args: Array<String>, matrix: Boolean): String = commandDeadline(5_000) {
     val remote = blockingIo(discard = { it.destroy() }) {
-        IShizukuService.Stub.asInterface(Shizuku.getBinder()).newProcess(args, null, null)
+        newProcess(args, null, null)
     }
     var output: InputStream? = null
     val errors: InputStream
@@ -158,10 +160,29 @@ private suspend fun remote(args: Array<String>, matrix: Boolean): String = comma
     }
 }
 
+internal fun compositorIssue(result: String?): Problem? = when {
+    result?.contains("SurfaceFlinger: found") == true -> null
+    result?.contains("SurfaceFlinger: not found") == true -> Problem.NO_COMPOSITOR
+    else -> Problem.LOST
+}
+
+internal fun shizukuIdentity(systemOnly: Boolean, granted: Boolean, uid: Int?): Connection {
+    val initial = Connection(if (systemOnly) Access.SYSTEM else Access.SHIZUKU)
+    if (!granted) return initial.copy(problem = Problem.PERMISSION, canRequest = true)
+    if (uid == null || uid < 0) return initial.copy(problem = Problem.LOST)
+    if (systemOnly && uid != 1000) return initial.copy(uid = uid, problem = Problem.WRONG_UID)
+    return initial.copy(method = if (uid == 1000) Access.SYSTEM else Access.SHIZUKU, uid = uid)
+}
+
 open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, ColorPort {
     private var identity: Int? = null
-    private fun authorized() = Shizuku.pingBinder() &&
-        Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    private var session: IShizukuService? = null
+    // The static Shizuku helpers can return a cached grant and server UID. Ask the
+    // same live service that will execute the command, including after a rebind.
+    private fun identify(server: IShizukuService): Connection {
+        val granted = server.checkSelfPermission()
+        return shizukuIdentity(systemOnly, granted, if (granted) server.uid else null)
+    }
     private suspend fun service() = boundedIo {
         SystemServiceHelper.getSystemService(SERVICE)?.takeIf { it.pingBinder() }?.also {
             check(it.interfaceDescriptor == TOKEN)
@@ -169,41 +190,38 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
     }
     override suspend fun probe(): Connection {
         val initial = Connection(if (systemOnly) Access.SYSTEM else Access.SHIZUKU)
-        val verified = boundedIo {
-            when {
-                !Shizuku.pingBinder() -> initial.copy(problem = Problem.NO_SERVICE)
-                !authorized() -> initial.copy(problem = Problem.PERMISSION, canRequest = true)
-                else -> initial.copy(uid = Shizuku.getUid())
-            }
-        }
-        val uid = verified.uid ?: return verified
-        identity = uid
-        if (systemOnly && uid != 1000) return initial.copy(uid = uid, problem = Problem.WRONG_UID)
-        val c = initial.copy(method = if (uid == 1000) Access.SYSTEM else Access.SHIZUKU, uid = uid)
+        val server = boundedIo {
+            Shizuku.getBinder()?.takeIf { it.pingBinder() }?.let { IShizukuService.Stub.asInterface(it) }
+        } ?: return initial.copy(problem = Problem.NO_SERVICE)
+        val c = boundedIo { identify(server) }
+        if (c.problem != Problem.NONE) return c
+        session = server
+        identity = c.uid
         val raw = safely { service() }
         val status = read()
         if (raw == null && status.value == null && status.problem != Problem.FILTER) {
-            val check = safely { remote(arrayOf("/system/bin/service", "check", SERVICE), false) }
-            if (check?.contains("SurfaceFlinger: found") != true) return c.copy(problem = Problem.NO_COMPOSITOR)
+            val check = safely { guard().remote(arrayOf("/system/bin/service", "check", SERVICE), false) }
+            compositorIssue(check)?.let { return c.copy(problem = it) }
         }
         return c.copy(online = true, read = status)
     }
-    private suspend fun guard() = boundedIo { check(authorized() && Shizuku.getUid() == identity) }
-    override suspend fun accessIssue(): Problem? = boundedIo {
-        when {
-            !Shizuku.pingBinder() -> Problem.NO_SERVICE
-            !authorized() -> Problem.PERMISSION
-            Shizuku.getUid() != identity -> Problem.LOST
-            else -> null
-        }
+    private fun issue(server: IShizukuService): Problem? {
+        val binder = server.asBinder()
+        if (binder !== Shizuku.getBinder() || !binder.pingBinder()) return Problem.NO_SERVICE
+        val current = identify(server)
+        if (current.problem != Problem.NONE) return current.problem
+        return Problem.LOST.takeIf { current.uid != identity }
     }
+    private suspend fun guard() = boundedIo {
+        requireNotNull(session).also { check(issue(it) == null) }
+    }
+    override suspend fun accessIssue(): Problem? = boundedIo { issue(requireNotNull(session)) }
     override suspend fun read(): Reading {
-        guard()
-        return safely { MatrixReader.read(remote(dumpArgs, true)) } ?: Reading()
+        val server = guard()
+        return safely { MatrixReader.read(server.remote(dumpArgs, true)) } ?: Reading()
     }
     override suspend fun query(request: ColorRequest): String {
-        guard()
-        return remote(request.args,request == ColorRequest.Screen)
+        return guard().remote(request.args,request == ColorRequest.Screen)
     }
     override suspend fun send(value: Int) {
         require(value in 0..200)
@@ -216,10 +234,10 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
         }
     }
     private suspend fun surface(code: Int, fallback: Array<String>, payload: Parcel.() -> Unit) {
-        guard()
         val raw = service()
+        val server = guard()
         if (raw == null) {
-            verifyReply(remote(fallback, false))
+            verifyReply(server.remote(fallback, false))
             return
         }
         boundedIo {
@@ -228,6 +246,7 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
             try {
                 data.writeInterfaceToken(TOKEN)
                 data.payload()
+                check(Shizuku.getBinder() === server.asBinder())
                 check(ShizukuBinderWrapper(raw).transact(code, data, reply, 0))
                 if (reply.dataAvail() >= 4) reply.readException()
             } finally { reply.recycle(); data.recycle() }
@@ -260,7 +279,7 @@ class RootAccess : Transport, ColorPort {
         val uid = safely { call(arrayOf("/system/bin/id", "-u")).trim().toInt() }
         if (uid != 0) return c.copy(problem = Problem.NO_SU)
         val result = safely { call(arrayOf("/system/bin/service", "check", SERVICE)) }
-        if (result?.contains("SurfaceFlinger: found") != true) return c.copy(uid = uid, problem = Problem.NO_COMPOSITOR)
+        compositorIssue(result)?.let { return c.copy(uid = uid, problem = it) }
         return c.copy(uid = uid, online = true, read = read())
     }
     override suspend fun read() = safely { MatrixReader.read(call(dumpArgs, true)) } ?: Reading()

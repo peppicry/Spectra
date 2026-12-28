@@ -1,0 +1,1 @@
+Kann Spectra die Sättigung nicht auslesen, prüft die App die Verbindung zu Shizuku und versucht es bis zu dreimal erneut. Sobald wieder ein Messwert vorliegt, lassen sich die Regler wieder bedienen. Die Diagnose zeigt jetzt an, wenn sich die Sättigung nicht eindeutig bestimmen lässt.

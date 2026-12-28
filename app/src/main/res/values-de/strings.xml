@@ -48,7 +48,12 @@
     <string name="lost">Verbindung getrennt. Bitte neu verbinden.</string>
     <string name="denied">Vorgang fehlgeschlagen. Zugriff prüfen und neu verbinden.</string>
     <string name="mismatch">Der angeforderte Wert wurde nicht bestätigt.</string>
-    <string name="filter">Mehrere Bildschirme oder andere Farbfilter verhindern eine zuverlässige Messung.</string>
+    <string name="filter">Die Sättigung lässt sich nicht eindeutig bestimmen. Ein weiterer Bildschirm oder ein Farbfilter kann die Messung beeinflussen.</string>
+    <string name="access_inconclusive">Unklar</string>
+    <string name="access_retrying">Verbinde erneut</string>
+    <string name="access_retry_detail">Zugriff und Sättigung werden geprüft. Versuch %1$d von %2$d.</string>
+    <string name="diage_retry">Sättigung nicht lesbar. Die Verbindung zu Shizuku wird neu aufgebaut.</string>
+    <string name="diage_recovered">Sättigung wieder lesbar (%1$s).</string>
     <string name="unreadable">Systemwert nicht lesbar</string>
     <string name="external">Der Wert wurde extern geändert und beibehalten.</string>
     <string name="untested">Nicht getestet</string>

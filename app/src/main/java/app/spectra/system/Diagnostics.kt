@@ -2,11 +2,12 @@ package app.spectra.system
 
 import app.spectra.domain.*
 
-enum class EventKind { CONNECTED, LOST, DEMO, OFFLINE, RECONNECT, REQUESTED, CONFIRMED, WRITE_FAILED, READ_FAILED, AUTOMATION }
+enum class EventKind { CONNECTED, LOST, DEMO, OFFLINE, RECONNECT, REQUESTED, CONFIRMED, WRITE_FAILED, READ_FAILED,
+    READ_RETRY, READ_RECOVERED, AUTOMATION }
 data class DisplayEvent(val time: Long, val kind: EventKind, val value: Int? = null)
 
 enum class LinkState { ONLINE, CHECKING, LIMITED, OFFLINE, FAILED, DEMO }
-enum class Check { AVAILABLE, UNTESTED, UNAVAILABLE, INCOMPATIBLE, FAILED, CHECKING }
+enum class Check { AVAILABLE, UNTESTED, UNAVAILABLE, INCONCLUSIVE, INCOMPATIBLE, FAILED, CHECKING }
 
 val Connection.linkState: LinkState get() = when {
     busy -> LinkState.CHECKING
@@ -40,7 +41,7 @@ fun DisplayState.capabilities(accessibility: Boolean): Capabilities {
     val read = when {
         !c.online -> Check.UNAVAILABLE
         identified != null -> Check.AVAILABLE
-        c.read.problem == Problem.FILTER -> Check.INCOMPATIBLE
+        c.read.problem == Problem.FILTER -> Check.INCONCLUSIVE
         else -> Check.FAILED
     }
     fun evidence(last: Write) = when {

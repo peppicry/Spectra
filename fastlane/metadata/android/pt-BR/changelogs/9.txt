@@ -1,0 +1,1 @@
+Se a leitura da saturação falhar, o Spectra verifica a conexão com o Shizuku e tenta de novo até três vezes. Os controles voltam assim que a leitura é recuperada. Quando não é possível isolar a saturação, o Diagnóstico mostra “Inconclusiva”.

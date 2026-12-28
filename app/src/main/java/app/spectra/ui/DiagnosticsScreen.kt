@@ -86,7 +86,8 @@ private fun Fact(detail: Detail, explain: (Detail) -> Unit = {}) {
 private fun EventItem(event: DisplayEvent, clock: DateFormat) {
     val category = when (event.kind) {
         EventKind.AUTOMATION -> R.string.automation
-        EventKind.REQUESTED,EventKind.CONFIRMED,EventKind.WRITE_FAILED,EventKind.READ_FAILED -> R.string.saturation
+        EventKind.REQUESTED,EventKind.CONFIRMED,EventKind.WRITE_FAILED,EventKind.READ_FAILED,
+        EventKind.READ_RETRY,EventKind.READ_RECOVERED -> R.string.saturation
         else -> R.string.access_detail
     }
     val description = when (event.kind) {
@@ -99,6 +100,8 @@ private fun EventItem(event: DisplayEvent, clock: DateFormat) {
         EventKind.CONFIRMED -> s(R.string.diage_confirmed,factor(requireNotNull(event.value)))
         EventKind.WRITE_FAILED -> s(R.string.diage_failed,factor(requireNotNull(event.value)))
         EventKind.READ_FAILED -> s(R.string.diage_read)
+        EventKind.READ_RETRY -> s(R.string.diage_retry)
+        EventKind.READ_RECOVERED -> s(R.string.diage_recovered,factor(requireNotNull(event.value)))
         EventKind.AUTOMATION -> s(R.string.diage_automation)
     }
     Column(Modifier.padding(vertical=4.dp)) {
@@ -206,9 +209,11 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
                             Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd) { CheckLabel(check) }
                         }
                     }
+                    if (c.readAttempt > 0) Text(c.retryHint(),style=MaterialTheme.typography.bodySmall,
+                        color=cs.onSurfaceVariant)
                     val hints = listOfNotNull(
                         R.string.diag_write_hint.takeIf { checks.write == Check.UNTESTED },
-                        R.string.filter.takeIf { c.read.problem == Problem.FILTER },
+                        R.string.filter.takeIf { checks.read == Check.INCONCLUSIVE },
                         R.string.unreadable.takeIf { checks.read == Check.FAILED },
                         R.string.shell_hint.takeIf { c.colors.relative },
                         R.string.diag_auto_off.takeIf { !records.prefs.automation },

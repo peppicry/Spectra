@@ -37,6 +37,7 @@ internal val Check.label get() = when (this) {
     Check.AVAILABLE -> R.string.access_available
     Check.UNTESTED -> R.string.untested
     Check.UNAVAILABLE -> R.string.unknown
+    Check.INCONCLUSIVE -> R.string.access_inconclusive
     Check.INCOMPATIBLE -> R.string.access_incompatible
     Check.FAILED -> R.string.access_failed
     Check.CHECKING -> R.string.access_check
@@ -64,7 +65,7 @@ internal fun checkColor(check: Check): Color {
     val dark = cs.surface.luminance() < .5f
     return when (check) {
         Check.AVAILABLE -> if (dark) Color(0xff62dfa1) else Color(0xff066334)
-        Check.UNTESTED,Check.INCOMPATIBLE -> if (dark) Color(0xffffcc70) else Color(0xff814b00)
+        Check.UNTESTED,Check.INCONCLUSIVE,Check.INCOMPATIBLE -> if (dark) Color(0xffffcc70) else Color(0xff814b00)
         Check.UNAVAILABLE -> cs.onSurfaceVariant
         Check.FAILED -> cs.error
         Check.CHECKING -> cs.primary
@@ -78,7 +79,7 @@ internal fun CheckLabel(check: Check) {
         if (check == Check.CHECKING) CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp)
         else Glyph(when (check) {
             Check.AVAILABLE -> R.drawable.ic_check
-            Check.UNTESTED -> R.drawable.ic_info
+            Check.UNTESTED,Check.INCONCLUSIVE -> R.drawable.ic_info
             Check.INCOMPATIBLE -> R.drawable.ic_warning
             Check.FAILED -> R.drawable.ic_close
             else -> R.drawable.ic_remove
@@ -107,7 +108,8 @@ internal fun ConnectionSummary(c: Connection) {
             else -> R.drawable.ic_link_off
         },tint=accent)
         Column(Modifier.weight(1f)) {
-            Text(s(status.label),style=MaterialTheme.typography.titleMedium,color=accent)
+            Text(if (c.readAttempt > 0) s(R.string.access_retrying) else s(status.label),
+                style=MaterialTheme.typography.titleMedium,color=accent)
             if (c.online || c.local) Text(c.activeName(),style=MaterialTheme.typography.bodyMedium)
         }
         if (c.online && c.uid != null) Text("UID ${c.uid}",style=MaterialTheme.typography.labelLarge,
@@ -229,14 +231,15 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
             }
             val saturation = display.identified
             Text(when {
+                c.readAttempt > 0 -> c.retryHint()
                 adjusting -> s(R.string.access_wait)
                 verifying || display.inspecting -> s(R.string.access_check)
                 c.busy -> s(R.string.access_connecting)
                 c.recoveryPending -> s(R.string.recovery_pending)
                 !c.online -> s(R.string.access_read_off)
                 skipped -> s(R.string.access_wait)
-                checkedAt == null || checkedAt != display.checkedAt -> s(R.string.access_read_only)
                 saturation == null -> s(c.read.problem.label)
+                checkedAt == null || checkedAt != display.checkedAt -> s(R.string.access_read_only)
                 else -> s(R.string.access_read_ok,factor(saturation))
             },Modifier.fillMaxWidth().testTag("compatibilityResult"),style=MaterialTheme.typography.bodySmall,
                 color=cs.onSurfaceVariant,textAlign=TextAlign.Center)

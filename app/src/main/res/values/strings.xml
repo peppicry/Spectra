@@ -48,7 +48,12 @@
     <string name="lost">Connection lost. Reconnect to continue.</string>
     <string name="denied">Operation failed. Check access and reconnect.</string>
     <string name="mismatch">The display did not confirm the requested value.</string>
-    <string name="filter">Multiple displays or other color filters prevent a reliable reading.</string>
+    <string name="filter">Couldn’t isolate saturation. Another display or a color filter may affect the reading.</string>
+    <string name="access_inconclusive">Inconclusive</string>
+    <string name="access_retrying">Reconnecting</string>
+    <string name="access_retry_detail">Checking access and saturation. Attempt %1$d of %2$d.</string>
+    <string name="diage_retry">Couldn’t read saturation. Reconnecting to Shizuku.</string>
+    <string name="diage_recovered">Saturation reading restored at %1$s.</string>
     <string name="unreadable">System value unavailable</string>
     <string name="external">The value changed externally. The current setting was kept.</string>
     <string name="untested">Untested</string>

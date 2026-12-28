@@ -308,7 +308,10 @@ class ColorPipelineTest {
         assertTrue(ctrl.endTrial(true))
         val before = port.config
         val count = port.matrices
+        port.readsUntilFailure = 1
         assertTrue(ctrl.inspect())
+        assertTrue(ctrl.events.value.any { it.kind == EventKind.READ_RECOVERED })
+        assertEquals(red,ctrl.state.value.colors.tuning)
         assertEquals(Check.UNTESTED,ctrl.state.value.capabilities(true).write)
         assertEquals(before,journal.owned)
         assertEquals(before,port.config)
@@ -321,6 +324,9 @@ class ColorPipelineTest {
         shellCtrl.connect(Access.SHIZUKU)
         val pending = NativeTrial(shell.native.copy(level=16),shell.native,shell.config)
         store.pendingNative = pending
+        shell.readsUntilFailure = 1
+        assertFalse(shellCtrl.inspect())
+        assertFalse(shellCtrl.events.value.any { it.kind == EventKind.READ_RETRY })
         assertTrue(shellCtrl.inspect())
         assertEquals(pending,store.pendingNative)
         assertEquals(pending.test,shell.native)

@@ -127,21 +127,23 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
                 .also { cachedCoefficients = linear to it }
         dimFactor(strength,values)
     }
-    override suspend fun probe(): Connection {
+    override suspend fun probe() = probe(readOnly = false)
+
+    suspend fun probe(readOnly: Boolean): Connection {
         val link = device.probe()
         if (!link.online) return link
         access = RecoveryAccess.from(link)
         if (journal.recoveryAccess?.matches(link) == false)
             return link.copy(recoveryPending = true, problem = Problem.WRONG_UID)
         shell = link.uid == 2000
-        if (shell) native = safely { nativeState() }
-        if (shell && journal.pendingNative != null && native != null) {
+        if (shell && !readOnly) native = safely { nativeState() }
+        if (!readOnly && shell && journal.pendingNative != null && native != null) {
             safely { endNative(false) }
         }
         val help = safely { port.query(ColorRequest.Help) }.orEmpty()
         relativeAvailable = help.contains("set-saturation ")
         layersAvailable = help.contains("set-layer-saturation ")
-        val read = read()
+        val read = observe(inspecting = readOnly)
         return link.copy(read = read, colors = status)
     }
 
@@ -187,6 +189,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             journal.trialBase = null
         }
         update(clean,info)
+        if (raw == null) return simple
         if (clean == null && (info?.active == true || saved != null || pending != null || shell)) {
             return Reading(problem = Problem.FILTER)
         }
@@ -195,9 +198,9 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
 
     override suspend fun read() = observe(inspecting=false)
 
-    // A diagnostic read must never recover a pending trial or edit the recovery journal.
     override suspend fun accessIssue() = device.accessIssue()
 
+    // A diagnostic read must never recover a pending trial or edit the recovery journal.
     suspend fun inspect() = observe(inspecting=true)
 
     private suspend fun observe(inspecting: Boolean): Reading {
