@@ -146,8 +146,13 @@ class RestartReceiver : BroadcastReceiver() {
             try {
                 withTimeoutOrNull(8500) {
                     if (app.journal.hasPending) RecoveryReceiver.enqueue(app)
+                    if (app.repo.ready().schedule.isNotEmpty()) {
+                        app.timetable.enqueue()
+                        return@withTimeoutOrNull
+                    }
                     if (intent.action != Intent.ACTION_BOOT_COMPLETED) return@withTimeoutOrNull
                     val records = app.repo.ready()
+                    if (app.controller.paused.value) return@withTimeoutOrNull
                     val profile = records.bootProfile() ?: return@withTimeoutOrNull
                     app.scheduleBootProfile(profile, records.prefs.access)
                 }

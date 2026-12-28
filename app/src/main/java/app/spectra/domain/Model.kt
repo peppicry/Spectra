@@ -6,7 +6,12 @@ enum class Access { AUTO, SYSTEM, ROOT, SHIZUKU, DEMO }
 enum class Theme { SYSTEM, LIGHT, DARK, AMOLED }
 enum class Exit { PREVIOUS, DEFAULT, NEUTRAL }
 enum class Lock { KEEP, RESTORE, NEUTRAL }
-enum class Symbol { ORIGINAL, VIVID, GAME, CINEMA, READ, MONO }
+enum class Symbol {
+    ORIGINAL, VIVID, GAME, CINEMA, READ, MONO, NATURAL;
+
+    // The leaf shares the original profile's ambient-light behavior.
+    val family get() = if (this == NATURAL) ORIGINAL else this
+}
 
 const val ACID = 0xC1FF00
 val swatches = listOf(ACID, 0xFF5700, 0xFF1493, 0x00F5FF, 0xEFFF00, 0xFF00E5, 0x00FF94, 0x8B5CF6)
@@ -23,10 +28,14 @@ data class Profile(
     init { require(value in 0..200 && color in 0..0xFFFFFF) }
 }
 
-fun defaults() = Symbol.entries.mapIndexed { i, icon ->
-    Profile("preset$i", value = listOf(100,120,135,110,30,0)[i], symbol = icon,
-        color = listOf(ACID,0xFF5700,0x00F5FF,0xFF1493,0xEFFF00,0xA1A1AA)[i], favorite = i < 3)
-}
+fun defaults() = listOf(
+    Profile("preset0", favorite = true),
+    Profile("preset1", value = 120, symbol = Symbol.VIVID, color = 0xFF5700, favorite = true),
+    Profile("preset2", value = 135, symbol = Symbol.GAME, color = 0x00F5FF, favorite = true),
+    Profile("preset3", value = 110, symbol = Symbol.CINEMA, color = 0xFF1493),
+    Profile("preset4", value = 30, symbol = Symbol.READ, color = 0xEFFF00),
+    Profile("preset5", value = 0, symbol = Symbol.MONO, color = 0xA1A1AA)
+)
 
 data class Link(val profile: String, val enabled: Boolean = true)
 data class LabSettings(
@@ -54,13 +63,14 @@ data class Preferences(
     val theme: Theme = Theme.AMOLED, val accent: Int = ACID,
     val dynamic: Boolean = false, val colors: List<Int> = emptyList(),
     val haptics: Boolean = true, val motion: Boolean = true,
-    val access: Access = Access.AUTO, val realtime: Boolean = false,
+    val access: Access = Access.AUTO, val realtime: Boolean = true,
     val startup: Boolean = false, val boot: Boolean = false,
     val automation: Boolean = false, val lock: Lock = Lock.RESTORE, val exit: Exit = Exit.PREVIOUS,
     val settleMs: Int = 250, val language: String = "",
     val lab: LabSettings = LabSettings(),
     val updates: UpdateOptions = UpdateOptions(),
-    val recent: List<Int> = emptyList(), val manualHsl: Hsl? = null
+    val recent: List<Int> = emptyList(), val manualHsl: Hsl? = null,
+    val expressiveDesign: Boolean = false
 )
 data class Catalog(
     val profiles: List<Profile> = defaults(),

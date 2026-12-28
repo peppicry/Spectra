@@ -76,6 +76,7 @@ internal val Problem.label get() = when (this) {
 
 @Composable fun Home(model: MainModel, records: Records, expanded: Boolean, colors: () -> Unit, access: () -> Unit) {
     val state by model.display.collectAsStateWithLifecycle()
+    val paused by model.app.controller.paused.collectAsStateWithLifecycle()
     val link = state.connection
     val pulse = feedback()
     val favorites = records.catalog.profiles.filter { it.favorite }
@@ -83,60 +84,90 @@ internal val Problem.label get() = when (this) {
     val withContrast = link.local || (link.online && state.colors.matrix)
     val locked = contrast.testing || state.trialSeconds > 0
     val preview = contrast.photo(state)
+    val font = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    // Reserve room for the rail, padding, two +/- actions and localized factors.
+    val twoColumns = expanded && (!expressive || windowWidthDp() >= 156f + 2f * (194f + 96f * font))
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
-        .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(if (expressive) 9.dp else 12.dp)) {
         if (!inlineStatus()) ConnectionBadge(link,access)
+        if (paused) {
+            Preview(state.current ?: 100,state.current)
+            Text(s(R.string.paused_hold),style=MaterialTheme.typography.titleMedium)
+            FilledTonalButton({ model.app.togglePause() },Modifier.fillMaxWidth()) {
+                Glyph(R.drawable.ic_play)
+                Spacer(Modifier.width(8.dp))
+                Text(s(R.string.resume_title))
+            }
+            return@Column
+        }
         if (link.recoveryPending) {
             Text(s(R.string.recovery_pending),style=MaterialTheme.typography.bodyMedium,color=cs.onSurface)
             OutlinedButton(access,Modifier.fillMaxWidth()) { Text(s(R.string.access)) }
         }
-        if (expanded) {
+        if (twoColumns) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Preview(state.selected, state.current.takeUnless { link.local }, Modifier.weight(1f),extra=preview)
                 Adjustment(model, records, state, contrast,withContrast,Modifier.weight(1f))
             }
         } else {
-            Preview(state.selected, state.current.takeUnless { link.local },extra=preview)
+            Preview(state.selected, state.current.takeUnless { link.local },
+                if (expanded) Modifier.heightIn(max=180.dp) else Modifier,extra=preview)
             Adjustment(model, records, state, contrast,withContrast)
         }
         ScreenColorsButton(state,locked) { contrast.draft = null; colors() }
         if (favorites.isNotEmpty()) {
-            Text(s(R.string.favorites), Modifier.padding(start = 4.dp),style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(s(R.string.favorites), Modifier.padding(start = 4.dp),style = MaterialTheme.typography.titleMedium,
+                color=cs.onBackground)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(if (expressive) 6.dp else 0.dp)) {
                 favorites.forEach { p ->
                     val active = state.active == p.id && state.current == state.colors.snap(p.value)
                     val standard = records.catalog.standard == p.id
-                    val motion = LocalOptions.current.motion
                     val description = listOfNotNull(if (active) s(R.string.active) else null,
                         if (standard) s(R.string.default_label) else null).joinToString(" · ")
-                    val surface by animateColorAsState(if (active) cs.primaryContainer else cs.background,
-                        if (motion) tween(180) else snap(),label = "active profile")
-                    FilterChip(active, { pulse(); contrast.draft = null; model.apply(p.value, p.id) },
-                        enabled = link.usable && !locked,
-                        modifier = Modifier.semantics { if (description.isNotBlank()) stateDescription = description },
-                        colors = FilterChipDefaults.filterChipColors(containerColor=surface,selectedContainerColor=surface,
-                            selectedLabelColor=cs.onPrimaryContainer),
-                        label = { Text(p.title()) }, leadingIcon = {
-                            Box(Modifier.size(18.dp),contentAlignment = Alignment.Center) {
-                                Glyph(p.symbol.icon,tint = legible(rgb(p.color),surface,3f),modifier = Modifier.size(18.dp))
-                                androidx.compose.animation.AnimatedVisibility(active,Modifier.align(Alignment.BottomEnd)
-                                    .offset(x=4.dp,y=3.dp),enter=scaleIn(if (motion) tween(160) else snap()),
-                                    exit=scaleOut(if (motion) tween(120) else snap())) {
-                                    Glyph(R.drawable.ic_check,tint=cs.onPrimary,
-                                        modifier=Modifier.background(cs.primary,CircleShape).size(12.dp))
-                                }
-                            }
-                        },trailingIcon = if (standard) ({ Glyph(R.drawable.ic_pin,s(R.string.sat_default),
-                            tint = legible(cs.onSurfaceVariant,surface),modifier = Modifier.size(15.dp)) }) else null)
+                    val choose = { pulse(); contrast.draft = null; model.apply(p.value,p.id); Unit }
+                    key(p.id) {
+                        if (expressive) FavoriteTile(p,active,standard,link.usable && !locked,description,choose)
+                        else FavoriteChip(p,active,standard,link.usable && !locked,description,choose)
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun FavoriteChip(p: Profile, active: Boolean, standard: Boolean, enabled: Boolean,
+                         description: String, choose: () -> Unit) {
+    val motion = LocalOptions.current.motion
+    val surface by animateColorAsState(if (active) cs.primaryContainer
+        else cs.background,
+        if (motion) tween(180) else snap(),label = "active profile")
+    FilterChip(active, choose,
+        enabled = enabled,
+        modifier = Modifier.semantics { if (description.isNotBlank()) stateDescription = description },
+        colors = FilterChipDefaults.filterChipColors(containerColor=surface,selectedContainerColor=surface,
+            selectedLabelColor=cs.onPrimaryContainer),
+        label = { Text(p.title()) }, leadingIcon = {
+            Box(Modifier.size(18.dp),contentAlignment = Alignment.Center) {
+                Glyph(p.symbol.icon,tint = legible(rgb(p.color),surface,3f),modifier = Modifier.size(18.dp))
+                androidx.compose.animation.AnimatedVisibility(active,Modifier.align(Alignment.BottomEnd)
+                    .offset(x=4.dp,y=3.dp),enter=scaleIn(if (motion) tween(160) else snap()),
+                    exit=scaleOut(if (motion) tween(120) else snap())) {
+                    Glyph(R.drawable.ic_check,tint=cs.onPrimary,
+                        modifier=Modifier.background(cs.primary,CircleShape).size(12.dp))
+                }
+            }
+        },trailingIcon = if (standard) ({ Glyph(R.drawable.ic_pin,s(R.string.sat_default),
+            tint = legible(cs.onSurfaceVariant,surface),modifier = Modifier.size(15.dp)) }) else null)
+}
+
 @Composable internal fun ScreenColorsButton(state: DisplayState, testing: Boolean, open: () -> Unit) {
     val native = state.colors.native != null
     val applied = !native && state.connection.online && state.colors.matrix && !state.colors.tuning.neutral
+    if (expressive) {
+        ColorsTile(native,applied,testing,open)
+        return
+    }
     FilledTonalButton(open,Modifier.fillMaxWidth().heightIn(min=54.dp).testTag("screenColorButton"),
         enabled = !testing, shape=MaterialTheme.shapes.extraLarge,
         colors=ButtonDefaults.filledTonalButtonColors(containerColor=cs.surfaceContainer,
@@ -164,71 +195,87 @@ internal val Problem.label get() = when (this) {
     var restoring by rememberSaveable { mutableStateOf(false) }
     val link = state.connection
     val pulse = feedback()
-    Panel(modifier) {
-        if (withContrast) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(top=10.dp)) {
-                for (i in 0..1) {
-                    val second = i == 1
-                    val label = s(if (second) R.string.contrast else R.string.saturation)
-                    val value = factor(if (second) contrast.value(state) else state.selected)
-                    SegmentedButton(selected = contrast.selected == second, onClick = {
-                        if (contrast.selected != second) {
-                            pulse()
-                            contrast.selected = second
+    val dual = expressive && withContrast
+    val manual = if (dual) rememberSaveable(contrast.selected) { mutableStateOf(false) } else null
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        if (dual) AdjustmentCards(state.selected,contrast.value(state),contrast.selected,
+            !contrast.testing && state.trialSeconds==0,{ contrast.selected=it }) { manual?.value=true }
+        Panel {
+            if (withContrast && !dual) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(top=10.dp)) {
+                    for (i in 0..1) {
+                        val second = i == 1
+                        val label = s(if (second) R.string.contrast else R.string.saturation)
+                        val value = factor(if (second) contrast.value(state) else state.selected)
+                        SegmentedButton(selected = contrast.selected == second, onClick = {
+                            if (contrast.selected != second) {
+                                pulse()
+                                contrast.selected = second
+                            }
+                        },enabled = !contrast.testing && state.trialSeconds == 0,
+                            modifier = Modifier.testTag(if (second) "selectContrast" else "selectSaturation"),
+                            shape = SegmentedButtonDefaults.itemShape(i,2),icon = {},
+                            colors = selectionColors(),
+                            contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)) {
+                            Text("$label  $value",textAlign=TextAlign.Center,
+                                style=MaterialTheme.typography.labelLarge.copy(fontFeatureSettings="tnum"))
                         }
-                    },enabled = !contrast.testing && state.trialSeconds == 0,
-                        modifier = Modifier.testTag(if (second) "selectContrast" else "selectSaturation"),
-                        shape = SegmentedButtonDefaults.itemShape(i,2),icon = {},
-                        contentPadding=PaddingValues(horizontal=6.dp,vertical=8.dp)) {
-                        Text("$label  $value",textAlign=TextAlign.Center,
-                            style=MaterialTheme.typography.labelLarge.copy(fontFeatureSettings="tnum"))
                     }
                 }
             }
-        }
-        if (withContrast && contrast.selected) {
-            ContrastControl(model,state,contrast)
-            return@Panel
-        }
-        FactorControl(state.selected, { model.select(it) }, model::finish,state.colors.shellMax,showTitle=!withContrast)
-        Toggle(R.string.live, records.prefs.realtime, enabled = link.usable) { v ->
-            model.save { it.copy(realtime = v) }
-        }
-        val warning = when {
-            state.issue != Problem.NONE -> state.issue.label
-            link.read.problem == Problem.FILTER -> R.string.filter
-            !link.local && state.current == 0 -> R.string.gray_note
-            !link.local && state.identified == null -> R.string.unreadable
-            else -> null
-        }
-        if (link.readAttempt > 0 || warning != null) Text(
-            if (link.readAttempt > 0) link.retryHint() else s(requireNotNull(warning)),
-            Modifier.padding(horizontal = 18.dp).padding(bottom = 8.dp),
-            color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.12f || windowWidthDp() < 350
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
-            maxItemsInEachRow = if (stacked) 1 else 2, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton({ restoring = true }, Modifier.weight(1f).heightIn(min = 48.dp),
-                enabled = link.usable, colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
-                border = BorderStroke(1.dp,cs.outline), contentPadding = PaddingValues(8.dp)) { Text(s(R.string.restore)) }
-            val retry = state.issue != Problem.NONE || (!link.local && state.identified == null)
-            // Give the live write a chance to finish. A manual edit made before enabling
-            // live mode can still be applied if no write was queued.
-            val live = records.prefs.realtime
-            var liveSettled by remember(live,state.selected) { mutableStateOf(!live) }
-            if (live && state.selected != state.current && !state.applying) {
-                LaunchedEffect(state.selected) { kotlinx.coroutines.delay(275); liveSettled = true }
+            if (withContrast && contrast.selected) {
+                ContrastControl(model,state,contrast,records.prefs.realtime,manual)
+                return@Panel
             }
-            val pending = state.selected != state.current && liveSettled
-            Button({ pulse(); model.apply(state.selected) }, Modifier.weight(1f).heightIn(min = 48.dp),
-                enabled = link.usable && !state.applying && (retry || pending), contentPadding = PaddingValues(8.dp)) {
-                if (state.applying) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Text(s(R.string.apply))
+            FactorControl(state.selected, { model.select(it) }, model::finish,state.colors.shellMax,showTitle=!withContrast,entry=manual)
+            Toggle(R.string.live, records.prefs.realtime, enabled = link.usable) { v ->
+                model.save { it.copy(realtime = v) }
+            }
+            val warning = when {
+                state.issue != Problem.NONE -> state.issue.label
+                link.read.problem == Problem.FILTER -> R.string.filter
+                !link.local && state.current == 0 -> R.string.gray_note
+                !link.local && state.identified == null -> R.string.unreadable
+                else -> null
+            }
+            if (link.readAttempt > 0 || warning != null) Text(
+                if (link.readAttempt > 0) link.retryHint() else s(requireNotNull(warning)),
+                Modifier.padding(horizontal = 18.dp).padding(bottom = 8.dp),
+                color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.12f || windowWidthDp() < 350
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
+                maxItemsInEachRow = if (stacked) 1 else 2, horizontalArrangement = Arrangement.spacedBy(if (expressive) 4.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton({ restoring = true }, Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape=actionShape(true,stacked),
+                    enabled = link.usable, colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
+                    border = BorderStroke(1.dp,cs.outline), contentPadding = PaddingValues(8.dp)) {
+                        if (expressive) {
+                            Glyph(R.drawable.ic_restart_alt,modifier=Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(s(R.string.restore))
+                    }
+                val retry = state.issue != Problem.NONE || (!link.local && state.identified == null)
+                // Give the live write a chance to finish. A manual edit made before enabling
+                // live mode can still be applied if no write was queued.
+                val live = records.prefs.realtime
+                var liveSettled by remember(live,state.selected) { mutableStateOf(!live) }
+                if (live && state.selected != state.current && !state.applying) {
+                    LaunchedEffect(state.selected) { kotlinx.coroutines.delay(275); liveSettled = true }
+                }
+                val pending = state.selected != state.current && liveSettled
+                Button({ pulse(); model.apply(state.selected) }, Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape=actionShape(false,stacked),
+                    enabled = link.usable && !state.applying && (retry || pending), contentPadding = PaddingValues(8.dp)) {
+                    if (state.applying) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Text(s(R.string.apply))
+                }
             }
         }
     }
-    if (restoring) AlertDialog(onDismissRequest = { restoring = false }, title = { Text(s(R.string.restore)) },
+    if (restoring) SpectraDialog(facet=Facet.GENERAL,icon=R.drawable.ic_restart_alt,
+        onDismissRequest = { restoring = false }, title = { Text(s(R.string.restore)) },
         text = {
             Column {
                 listOf(R.string.previous to state.previous, R.string.neutral to 100.takeIf { (state.colors.shellMax ?: 200) >= 100 },

@@ -28,7 +28,7 @@ private val defaults = LabSettings()
 private val channels = listOf(R.string.contrast,R.string.red,R.string.green,R.string.blue)
 private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448AFF))
 
-@Composable fun Laboratory(catalog: Catalog, global: Int?, initial: LabSettings,
+@Composable fun Laboratory(model: app.spectra.MainModel,catalog: Catalog, global: Int?, initial: LabSettings,
                           save: (LabSettings) -> Unit, screen: (LabSettings) -> Unit, close: () -> Unit) {
     var values by rememberSaveable { mutableStateOf(initial.levels) }
     var cells by rememberSaveable { mutableStateOf(initial.cells) }
@@ -36,9 +36,15 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
     var edits by rememberSaveable { mutableStateOf(initial.edits) }
     var image by rememberSaveable { mutableIntStateOf(initial.image) }
     var selected by rememberSaveable { mutableStateOf(initial.transition) }
+    var compare by rememberSaveable { mutableStateOf(false) }
     val profile = catalog.find(selected) ?: catalog.profiles.firstOrNull()
     val coefficient = remember(cells) { cells.map { LabSettings.coefficient(it) } }
     val valid = coefficient.none { it == null }
+    if (compare) {
+        ComparisonSheet(model,catalog,"lab",LabSettings(values,custom,if (valid) cells else initial.cells,
+            selected,image,edits)) { compare=false }
+        return
+    }
     val matrix = remember(values,coefficient,custom,edits) {
         ColorMatrix(edits.matrix(values,if (custom && valid) coefficient.filterNotNull() else identity))
     }
@@ -68,7 +74,7 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
     }
     val changed = !edits.neutral || values != defaults.levels || custom || coefficient != identity || image != 0 ||
         profile != catalog.profiles.firstOrNull() || playing != null || saturation.value != 100f
-    ModalBottomSheet(onDismissRequest = close,sheetState = fullSheetState()) {
+    SpectraSheet(Facet.LAB, onDismissRequest = close,sheetState = fullSheetState()) {
         val focus = LocalFocusManager.current
         val density = LocalDensity.current
         val keyboard = WindowInsets.ime.getBottom(density) > 0
@@ -88,13 +94,19 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
             Spacer(Modifier.height(6.dp))
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).imePadding()) {
-            if (!short) Text(s(R.string.lab),style = MaterialTheme.typography.headlineSmall)
+            if (!short) SheetTitle(R.string.lab,R.drawable.ic_science,Facet.LAB)
             if (pinned) photo()
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom=4.dp)) {
-                if (short) Text(s(R.string.lab),style = MaterialTheme.typography.headlineSmall)
+                if (short) SheetTitle(R.string.lab,R.drawable.ic_science,Facet.LAB)
                 if (!pinned) photo()
                 ColorFields(values,cells,custom,coefficient,resetKey,{ values=it },{ cells=it },{ custom=it })
                 MoreColors(edits) { edits=it }
+                FilledTonalButton({ stop(); compare=true },Modifier.fillMaxWidth().padding(top=8.dp),
+                    enabled=!custom || valid) {
+                    Glyph(R.drawable.ic_compare)
+                    Spacer(Modifier.width(8.dp))
+                    Text(s(R.string.compare_advanced))
+                }
                 OutlinedButton({
                     val draft = LabSettings(values,custom,if (valid) cells else initial.cells,
                         profile?.id?.takeUnless { profile == catalog.profiles.firstOrNull() },image,edits)
@@ -172,7 +184,8 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
 }
 
 @Composable private fun LabTitle(label: Int) {
-    Text(s(label),Modifier.padding(top=8.dp,bottom=4.dp),style = MaterialTheme.typography.titleMedium)
+    if (expressive) Section(label,Modifier.padding(vertical=4.dp))
+    else Text(s(label),Modifier.padding(top=8.dp,bottom=4.dp),style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable private fun Channel(title: String, value: Int, tint: Color, reset: Int, change: (Int) -> Unit) {
@@ -223,9 +236,9 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
                 Glyph(R.drawable.ic_expand_more,tint=cs.onSurfaceVariant)
             }
         }
-        DropdownMenu(menu,{ menu=false }) {
+        SpectraMenu(menu,{ menu=false }) {
             profiles.forEach { p ->
-                DropdownMenuItem(text = { Text(p.title() + "  ·  " + factor(p.value),maxLines=2,overflow=TextOverflow.Ellipsis) },
+                SpectraItem(chosen=current==p,text = { Text(p.title() + "  ·  " + factor(p.value),maxLines=2,overflow=TextOverflow.Ellipsis) },
                     leadingIcon = { ProfileIcon(p) },onClick = { menu=false; onPick(p) },
                     modifier = Modifier.semantics { selected = current == p },
                     trailingIcon = if (current == p) ({ Glyph(R.drawable.ic_check,tint=cs.primary) }) else null)
@@ -235,7 +248,8 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
 }
 
 @Composable private fun ProfileIcon(profile: Profile) {
-    Box(Modifier.size(34.dp).background(rgb(profile.color),CircleShape),contentAlignment = Alignment.Center) {
+    if (expressive) ProfileMark(profile,36)
+    else Box(Modifier.size(34.dp).background(rgb(profile.color),CircleShape),contentAlignment = Alignment.Center) {
         Glyph(profile.symbol.icon,tint=ink(rgb(profile.color)),modifier=Modifier.size(20.dp))
     }
 }

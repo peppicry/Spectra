@@ -25,7 +25,8 @@ fun legible(color: Color, surface: Color, target: Float = 4.6f): Color {
     return foreground
 }
 
-data class UiOptions(val motion: Boolean = true, val haptics: Boolean = true, val colors: List<Int> = emptyList())
+data class UiOptions(val motion: Boolean = true, val haptics: Boolean = true,
+                     val colors: List<Int> = emptyList(), val expressiveDesign: Boolean = false)
 val LocalOptions = compositionLocalOf { UiOptions() }
 private val baseDark by lazy { darkColorScheme() }
 private val baseLight by lazy { lightColorScheme() }
@@ -83,9 +84,12 @@ fun SpectraTheme(p: Preferences, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val colors = remember(ctx, p.theme, p.accent, p.dynamic, dark) { scheme(ctx, p, dark) }
     val motion = remember(p.motion) { if (p.motion) MotionScheme.expressive() else Instant }
-    val options = remember(p.motion,p.haptics,p.colors) { UiOptions(p.motion,p.haptics,p.colors) }
+    val options = remember(p.motion,p.haptics,p.colors,p.expressiveDesign) {
+        UiOptions(p.motion,p.haptics,p.colors,p.expressiveDesign)
+    }
     CompositionLocalProvider(LocalOptions provides options) {
-        MaterialExpressiveTheme(colorScheme = colors,
-            motionScheme = motion, content = content)
+        MaterialExpressiveTheme(colorScheme = colors, motionScheme = motion) {
+            SpectraStyle(p.expressiveDesign, content)
+        }
     }
 }

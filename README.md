@@ -4,7 +4,7 @@
 
 Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.4.3](https://github.com/peppicry/Spectra/releases/download/v0.4.3/Spectra-0.4.3-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.4.3) · [Test results](docs/testing.md)
+**[Download Spectra 0.5.0](https://github.com/peppicry/Spectra/releases/download/v0.5.0/Spectra-0.5.0-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.5.0) · [Test results](docs/testing.md#050)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -33,7 +33,7 @@ If Spectra loses the saturation reading, it checks the Shizuku connection and tr
 ## Check your first adjustment
 
 1. Tap the connection indicator and choose **Check compatibility**. This reads the current saturation without changing it. If the reading fails, Spectra can’t reliably save your starting point.
-2. On Home, select **Saturation** and leave **Real-time adjustment** off. Change the value by 0.01 and tap **Apply**.
+2. On Home, select **Saturation** and turn **Real-time adjustment** off. Change the value by 0.01 and tap **Apply**.
 3. Go to **Settings → Diagnostics**. **Global adjustment** changes from **Untested** to **Available** once Spectra reads back the value you set.
 4. Tap **Restore → Original value** to return to your starting point.
 
@@ -47,7 +47,19 @@ Open **Home → Screen colors**. For a warmer picture, try **Temperature** at +2
 
 Under **Light levels**, you can adjust digital brightness, lift the blacks, change the white level or dim the picture further. For more contrast alone, raise **Contrast** and leave all three RGB gains at 1.00.
 
-Tap **Test on screen** or turn on **Live preview** to see changes as you drag. Tap **Keep** within 12 seconds of your last change. Tap **Cancel** to go back. To remove an adjustment later, tap **Reset screen colors**, test the change and keep it.
+Real-time adjustment starts on for new installations. Home and Screen colors share your choice. For contrast and other display colors, tap **Keep** within 12 seconds of your last change. **Cancel** restores your previous colors. If real-time adjustment is off, use **Test on screen** first.
+
+Use **RGB black and white points** to adjust each channel independently. For example, lower the blue black point to reduce blue in the shadows while keeping white fixed.
+
+## Compare profiles
+
+Open **Profiles → Compare profiles**. Pick a reference on the left and a profile on the right, then drag the divider. At 0% the right side starts at the display reading captured when you opened the comparison. At 100% it uses the profile. You can save the mix as a copy. Dragging only changes the preview.
+
+Choose **Use my photo** to work with a local sample. **Show lost detail** marks shadows in cyan and highlights in pink. The percentages estimate how many pixels in the right image exceed the RGB range. They don’t measure the panel or HDR output.
+
+Gamma, tone curves, vibrance and 3D LUTs run in the photo preview. Spectra accepts normalized RGB `.cube` files with 2–65 points per axis. **Use as a matrix** appears only if every grid point matches a readable display matrix within numerical tolerance. Conversion replaces the mix with that matrix at 1.00 saturation. Test it on screen before keeping it.
+
+**Suggest a profile** samples the light sensor for three seconds while the dialog is open. The suggestion opens in Compare so you can decide whether to use it.
 
 Keep Shizuku connected during a test. If Android stops Spectra or access drops, the previous colors may take longer to return. If you see a pending restore, reconnect with the same access method. Spectra checks the display before undoing a change. [How recovery works](docs/implementation.md#interrupted-changes)
 
@@ -61,11 +73,15 @@ When Shizuku runs as the ADB shell, look for **Home → Android filters**. Depen
 - In **Apps**, tap an app. If Android offers **Only this app** for your connection, you can reduce saturation for that app’s windows without the accessibility service. Set it to 100% and tap **Apply** to clear the adjustment. Some devices expose this filter to the ADB shell while keeping it unavailable to System.
 - In **Apps**, assign a profile to an app. To switch automatically, turn on **Enable automation** and allow Spectra’s accessibility service. In split screen, the focused app’s profile affects both windows.
 - In **Settings**, choose what happens when you leave an app or lock the screen. You can also export profiles and settings to separate JSON files.
-- The Quick Settings tile cycles through favorites. Home screen widgets give you quick access to profiles and saturation controls.
+- **Scheduled profiles** switches profiles daily at approximate local times. A manual adjustment takes priority until the next time slot. An app with an assigned profile takes priority over the schedule.
+- **Pause Spectra** in Quick Settings suspends global adjustments and automation. Spectra only reverts a change it can verify as its own. If the screen changes while paused, resuming keeps those changes. The original tile still cycles through favorites.
+- Choose **Share profile** from a profile’s menu to send one JSON file. **Import a copy** adds a new profile without replacing existing profiles or copying app assignments.
 
 ## Appearance and Lab
 
-In **Settings → Theme and colors**, pick a preset, paste a HEX code or use the color wheel. Tap a number to set the hue, saturation or lightness. Star a color to keep it handy. Spectra remembers the last eight custom colors you saved.
+Spectra opens in **Classic** by default. To try the new layout, go to **Settings → Theme and colors** and tap **Expressive**. You’ll see separate cards for saturation and contrast on supported displays, quick settings and a floating navigation bar on phones.
+
+Pick a preset, paste a HEX code or use the color wheel. Tap a number to set the hue, saturation or lightness. Star a color to keep it handy. Spectra remembers the last eight custom colors you saved.
 
 <p align="center">
   <img src="docs/screenshots/appearance.png" width="31%" alt="AMOLED theme with the Acid Green preset selected">

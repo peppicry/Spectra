@@ -9,17 +9,20 @@ enum class Effect { NONE, GRAY, SEPIA, CINEMA, FADE, NEGATIVE }
 data class ColorEdits(
     val warmth: Int = 0, val tint: Int = 0, val hue: Int = 0, val blue: Int = 0,
     val brightness: Int = 0, val black: Int = 0, val white: Int = 0, val dim: Int = 0,
-    val effect: Effect = Effect.NONE, val amount: Int = 100
+    val effect: Effect = Effect.NONE, val amount: Int = 100,
+    val shadows: List<Int> = List(3) { 0 }, val highlights: List<Int> = List(3) { 0 }
 ) : java.io.Serializable {
     init {
         require(listOf(warmth,tint,brightness,black,white).all { it in -100..100 })
         require(hue in -180..180 && blue in 0..100 && dim in 0..80 && amount in 0..100)
-        require(blendable || amount == 100)
+        require(effect != Effect.NONE || amount == 100)
+        require(shadows.size == 3 && highlights.size == 3 && (shadows + highlights).all { it in -100..100 })
     }
     val blendable get() = effect != Effect.NONE && effect != Effect.NEGATIVE
     val hasColor get() = warmth != 0 || tint != 0 || hue != 0 || blue != 0
     val hasLight get() = brightness != 0 || black != 0 || white != 0 || dim != 0
-    val neutral get() = !hasColor && !hasLight && effect == Effect.NONE
+    val hasEndpoints get() = shadows.any { it != 0 } || highlights.any { it != 0 }
+    val neutral get() = !hasColor && !hasLight && !hasEndpoints && effect == Effect.NONE
 
     /** Same RGB transformation for an Android image and the physical display. */
     fun matrix(levels: List<Int>, mix: List<Float>): FloatArray {
@@ -68,11 +71,15 @@ data class ColorEdits(
         if (film != null) append(film,amount/100f)
 
         // Change code values at the two endpoints without writing the hardware brightness setting.
-        val floor = black/500f
-        val ceiling = 1f+white/500f
         val attenuate = 1f-dim/100f
-        val slope = (ceiling-floor)*attenuate
-        scale(slope,slope,slope,(floor+brightness/500f)*attenuate)
+        val endpoints = FloatArray(12)
+        for (c in 0..2) {
+            val floor = (black + shadows[c])/500f
+            val ceiling = 1f + (white + highlights[c])/500f
+            endpoints[c*4+c] = (ceiling-floor)*attenuate
+            endpoints[c*4+3] = (floor+brightness/500f)*attenuate
+        }
+        append(endpoints)
         return result
     }
 }

@@ -1,5 +1,15 @@
 # Spectra test results
 
+## 0.5.0
+
+Build 10 passed 118 [unit tests](../app/src/test/java/app/spectra) and 33 [Android tests](../app/src/androidTest/java/app/spectra). The Android tests ran in three batches on an Android 16 emulator. Lint reported 27 warnings, one suggestion and no errors. The APK passed the alignment check and uses the same signing certificate as 0.4.3.
+
+At 320 dp wide with German labels and 130% text, the Home screen used to stop scrolling before the last favorite. We checked that the last favorite stays within reach in both Classic and Expressive.
+
+On a phone, the signed update kept the AMOLED theme, custom accent color and default profile. We switched between Saturation and Contrast, opened the profile editor and canceled a preview of Classic. The display readings stayed at 1.20 saturation and 1.00 contrast, and the color matrix was unchanged.
+
+At 120 Hz with animation duration set to 0.5×, Android reported 12 late frames out of 322 when switching controls and 15 out of 342 when switching tabs. The first frame after each switch missed its deadline in both runs.
+
 ## 0.4.3
 
 Build 9 passed 99 [unit tests](../app/src/test/java/app/spectra) and 21 [Android tests](../app/src/androidTest/java/app/spectra/FlowsTest.kt). Lint reported 25 warnings, one suggestion and no errors. The APK passed the alignment check and uses the same signing certificate as 0.4.2.

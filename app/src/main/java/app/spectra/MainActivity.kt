@@ -80,10 +80,15 @@ class MainActivity : AppCompatActivity() {
                                 } else Action(R.drawable.ic_link, R.string.access_detail) { sheet = "access" }
                                 Box {
                                     Action(R.drawable.ic_more_vert, R.string.more) { menu = true }
-                                    DropdownMenu(menu, { menu = false }) {
-                                        DropdownMenuItem({ Text(s(R.string.appearance)) }, { menu = false; sheet = "appearance" })
-                                        DropdownMenuItem({ Text(s(R.string.reconnect)) }, { menu = false; model.refresh(true) })
-                                        DropdownMenuItem({ Text(s(R.string.settings)) }, { menu = false; page = Page.SETTINGS })
+                                    SpectraMenu(menu, { menu = false }) {
+                                        SpectraItem({ Text(s(R.string.compare_profiles)) }, { menu=false; sheet="compare" },
+                                            icon=R.drawable.ic_compare,facet=Facet.LAB)
+                                        SpectraItem({ Text(s(R.string.appearance)) }, { menu = false; sheet = "appearance" },
+                                            icon=R.drawable.ic_palette,facet=Facet.PALETTE)
+                                        SpectraItem({ Text(s(R.string.reconnect)) }, { menu = false; model.refresh(true) },
+                                            icon=R.drawable.ic_refresh,facet=Facet.ACCESS)
+                                        SpectraItem({ Text(s(R.string.settings)) }, { menu = false; page = Page.SETTINGS },
+                                            icon=R.drawable.ic_settings,facet=Facet.DIAGNOSTICS)
                                     }
                                 }
                             }
@@ -98,12 +103,13 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     when (sheet) {
+                        "compare" -> app.spectra.lab.ComparisonSheet(model,records.catalog,"") { sheet="" }
                         "access" -> AccessSheet(model,{ sheet = "diagnostics" }) { sheet = "" }
                         "updates" -> UpdateSheet(model, records.prefs.updates) { sheet = "" }
                         "screen", "fromLab" -> app.spectra.lab.ScreenColors(model,records,sheet == "fromLab") { sheet = "" }
                         "lab" -> {
                             val display by model.display.collectAsStateWithLifecycle()
-                            app.spectra.lab.Laboratory(records.catalog,display.current.takeUnless {
+                            app.spectra.lab.Laboratory(model,records.catalog,display.current.takeUnless {
                                 display.connection.local }, records.prefs.lab, { settings ->
                                 model.save { it.copy(lab = settings) }
                             }, { settings ->
@@ -130,7 +136,28 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         model.app.updates.onForeground()
     }
+    private var retry: kotlinx.coroutines.Job? = null
+    private val displays = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) {
+            retry?.cancel()
+            retry = model.app.launchIO {
+                kotlinx.coroutines.delay(750)
+                val d = model.display.value
+                if (d.connection.online && !d.connection.local && d.identified == null &&
+                    !d.connection.recoveryPending && d.trialSeconds == 0 && !model.app.journal.hasPending)
+                    model.app.controller.inspect()
+            }
+        }
+    }
+    override fun onStart() {
+        super.onStart()
+        getSystemService(android.hardware.display.DisplayManager::class.java).registerDisplayListener(displays,null)
+    }
     override fun onStop() {
+        getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays)
+        retry?.cancel()
         super.onStop()
         model.cancelTrialOnStop()
     }

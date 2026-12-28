@@ -86,10 +86,10 @@ fun UpdateSheet(model: MainModel, options: UpdateOptions, dismiss: () -> Unit) {
             launch { context.startActivity(intent) }
         } else if (state.stage == Stage.INSTALL_ERROR || state.stage == Stage.INVALID) requested = false
     }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = fullSheetState()) {
+    SpectraSheet(Facet.UPDATES, onDismissRequest = dismiss, sheetState = fullSheetState()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(s(R.string.updates),Modifier.weight(1f),style = MaterialTheme.typography.headlineSmall)
+                SheetTitle(R.string.updates,R.drawable.ic_file_download,Facet.UPDATES,Modifier.weight(1f))
                 Action(R.drawable.ic_close,R.string.close,onClick = dismiss)
             }
             LazyColumn(Modifier.fillMaxWidth(),contentPadding = PaddingValues(top = 8.dp,bottom = 24.dp),
@@ -107,7 +107,7 @@ fun UpdateSheet(model: MainModel, options: UpdateOptions, dismiss: () -> Unit) {
                             if (state.busy) {
                                 if (state.stage == Stage.DOWNLOADING)
                                     LinearProgressIndicator({state.progress/100f},Modifier.fillMaxWidth())
-                                else LinearProgressIndicator(Modifier.fillMaxWidth())
+                                else LoadingBar()
                             }
                             if (state.checked > 0) Text(s(R.string.update_check_time,
                                 DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(state.checked))),
@@ -154,7 +154,7 @@ fun UpdateSheet(model: MainModel, options: UpdateOptions, dismiss: () -> Unit) {
                                 color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             TextButton(::authorize,Modifier.padding(horizontal = 8.dp)) { Text(s(R.string.update_authorize)) }
                         }
-                        Toggle(R.string.update_beta,options.beta,s(R.string.update_beta_note)) { v ->
+                        Toggle(R.string.update_beta,options.beta) { v ->
                             set { it.copy(beta = v) }
                         }
                         if (!notified && options.automatic) {

@@ -74,14 +74,18 @@ fun Navigation(current: Page, navigate: (Page) -> Unit, snackbar: SnackbarHostSt
             }
             Spacer(Modifier.weight(1f))
         }
-        val scroll = key(current) { TopAppBarDefaults.exitUntilCollapsedScrollBehavior() }
-        Scaffold(modifier = Modifier.weight(1f).nestedScroll(scroll.nestedScrollConnection),
-            containerColor = cs.background, snackbarHost = { SnackbarHost(snackbar) },
+        // A fixed app bar never measures a collapse range. Attaching its
+        // scroll connection would consume upward drags before the page.
+        val scroll = if (current == Page.HOME || short) null
+            else key(current) { TopAppBarDefaults.exitUntilCollapsedScrollBehavior() }
+        val page = Modifier.weight(1f)
+        Scaffold(modifier = if (scroll == null) page else page.nestedScroll(scroll.nestedScrollConnection),
+            containerColor = cs.background, snackbarHost = { MessageHost(snackbar) },
             topBar = {
                 val title = if (current == Page.HOME) R.string.app_name else current.label
                 val colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background,
                     scrolledContainerColor = cs.surface)
-                if (current == Page.HOME || short) {
+                if (scroll == null) {
                     TopAppBar(title = {
                         if (current == Page.HOME) SpectraWordmark()
                         else Text(s(title), style = MaterialTheme.typography.headlineSmall)
@@ -93,7 +97,9 @@ fun Navigation(current: Page, navigate: (Page) -> Unit, snackbar: SnackbarHostSt
                 }
             },
             bottomBar = {
-                if (!wide) NavigationBar(containerColor = cs.surface, tonalElevation = 0.dp) {
+                if (!wide && expressive) {
+                    FloatingNavigation(current) { pulse(); navigate(it) }
+                } else if (!wide) NavigationBar(containerColor = cs.surface, tonalElevation = 0.dp) {
                     Page.entries.forEach { p ->
                         NavigationBarItem(selected = p == current, onClick = { pulse(); navigate(p) },
                             modifier = Modifier.testTag("nav_${p.name}"),

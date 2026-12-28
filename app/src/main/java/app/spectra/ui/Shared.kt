@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
@@ -39,6 +40,7 @@ val Symbol.icon get() = when (this) {
     Symbol.CINEMA -> R.drawable.ic_movie
     Symbol.READ -> R.drawable.ic_menu_book
     Symbol.MONO -> R.drawable.ic_filter_b_and_w
+    Symbol.NATURAL -> R.drawable.ic_leaf
 }
 
 @Composable fun Glyph(icon: Int, label: String? = null, tint: Color = LocalContentColor.current,
@@ -71,7 +73,7 @@ val Symbol.icon get() = when (this) {
 
 @Composable fun Section(title: Int, modifier: Modifier = Modifier) {
     Text(s(title), modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.titleMedium, color = cs.onBackground)
+        style = MaterialTheme.typography.titleMedium, color = if (expressive) cs.primary else cs.onBackground)
 }
 @Composable fun Reveal(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val motion = LocalOptions.current.motion
@@ -81,28 +83,41 @@ val Symbol.icon get() = when (this) {
     }
 }
 @Composable fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), content = content)
+    val facet = LocalFacet.current
+    val fill = if (expressive && facet!=null)
+        androidx.compose.ui.graphics.lerp(cs.surfaceContainer,tones(facet).surface,.42f) else cs.surfaceContainer
+    Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(if (expressive) 28.dp else 24.dp),
+        colors = CardDefaults.cardColors(containerColor = fill), content = content)
 }
 @Composable fun Toggle(label: Int, checked: Boolean, note: String? = null, enabled: Boolean = true,
                        change: (Boolean) -> Unit) {
     val pulse = feedback()
     ListItem(content = { Text(s(label)) },
         supportingContent = note?.let { { Text(it,style=MaterialTheme.typography.bodySmall) } },
-        trailingContent = { Switch(checked, null, enabled = enabled) },
+        trailingContent = {
+            Switch(checked, null, enabled = enabled, thumbContent = if (expressive && checked) ({
+                Glyph(R.drawable.ic_check,modifier=Modifier.size(16.dp))
+            }) else null)
+        },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         enabled = enabled,modifier = Modifier.toggleable(checked, enabled, Role.Switch) { pulse(); change(it) })
 }
-@Composable fun Pick(label: Int, choices: List<String>, index: Int, pick: (Int) -> Unit) {
+@Composable fun Pick(label: Int, choices: List<String>, index: Int,
+                     mark: (@Composable (Int) -> Unit)?=null, pick: (Int) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        ListItem(content = { Text(s(label)) }, supportingContent = { Text(choices[index],style=MaterialTheme.typography.bodyMedium) },
-            trailingContent = { Glyph(R.drawable.ic_expand_more,tint=if (menu) cs.primary else cs.onSurfaceVariant) },
+        ListItem(leadingContent = if (expressive && mark!=null) ({ mark(index) }) else null,
+            content = { Text(s(label)) }, supportingContent = { Text(choices[index],style=MaterialTheme.typography.bodyMedium) },
+            trailingContent = { Glyph(R.drawable.ic_expand_more,tint=if (menu) cs.primary else cs.onSurfaceVariant,
+                modifier=if (expressive) Modifier.rotate(expansionAngle(menu)) else Modifier) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.then(Modifier.menuClick { menu = true }))
-        DropdownMenu(menu, { menu = false }) {
+        SpectraMenu(menu, { menu = false }) {
             choices.forEachIndexed { i, name ->
-                DropdownMenuItem(text = { Text(name,color=if (i == index) cs.primary else cs.onSurface) },
+                SpectraItem(chosen=i==index,
+                    leadingIcon=if (expressive && mark!=null) ({ mark(i) }) else null,
+                    text = { Text(name,color=if (expressive) LocalContentColor.current
+                        else if (i == index) cs.primary else cs.onSurface) },
                     modifier=Modifier.semantics { selected = i == index }, onClick = { menu = false; pick(i) },
                     trailingIcon = if (index == i) ({ Glyph(R.drawable.ic_check, tint = cs.primary) }) else null)
             }
@@ -112,7 +127,8 @@ val Symbol.icon get() = when (this) {
 private fun Modifier.menuClick(open: () -> Unit) = this.clickable(role = Role.Button, onClick = open)
 
 @Composable fun Confirm(title: String, text: String, accept: Int, dismiss: () -> Unit, action: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(text) },
+    SpectraDialog(facet=Facet.ACCESS,icon=R.drawable.ic_warning,
+        onDismissRequest = dismiss, title = { Text(title) }, text = { Text(text) },
         confirmButton = { Button(onClick = { dismiss(); action() }) { Text(s(accept)) } },
         dismissButton = { TextButton(dismiss) { Text(s(R.string.cancel)) } })
 }

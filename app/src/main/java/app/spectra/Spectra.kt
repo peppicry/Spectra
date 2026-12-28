@@ -14,6 +14,7 @@ class Spectra : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val repo by lazy { Repository(this, scope) }
     val journal by lazy { ScreenJournal(this) }
+    val timetable by lazy { Timetable(this) }
     val updates by lazy { app.spectra.updates.UpdateController(this) }
     val controller by lazy {
         DisplayController(scope, { value ->
@@ -23,6 +24,7 @@ class Spectra : Application() {
         }, journal = journal,
             user = android.os.Process.myUserHandle().hashCode(),
             cancelBoot = { launchIO { cancelBootProfile() } },
+            manualChange = { timetable.manual() },
             profileColors = { repo.state.value.catalog.find(it)?.tuning })
     }
     @Volatile private var started = false
@@ -36,6 +38,7 @@ class Spectra : Application() {
     override fun onCreate() {
         super.onCreate()
         integrations()
+        timetable.observe()
         updates.start()
         Shizuku.addBinderDeadListener {
             if (controller.state.value.connection.method in listOf(Access.SYSTEM, Access.SHIZUKU)) controller.disconnect()
@@ -69,8 +72,10 @@ class Spectra : Application() {
         val initial = !started
         started = true
         if (initial || !controller.state.value.applying) controller.connect(records.prefs.access)
-        if (fromActivity && firstLaunch.getAndSet(false)) {
-            records.startupProfile(controller.state.value)?.let { controller.apply(it.value, it.id) }
+        if (fromActivity && firstLaunch.getAndSet(false) && !controller.paused.value) {
+            if (records.schedule.isEmpty())
+                records.startupProfile(controller.state.value)?.let { controller.apply(it.value, it.id,automatic=true) }
+            else timetable.evaluate()
         }
     }
 }
@@ -126,6 +131,8 @@ class MainModel(application: Application) : AndroidViewModel(application) {
         }.also { previewJob = it }
     }
     fun preview(tuning: Tuning) = startPreview { app.controller.preview(tuning) }
+    fun previewMix(tuning: Tuning,value: Int,reference: Adjustment) =
+        startPreview { app.controller.preview(tuning,value,reference) }
     fun endTrial(keep: Boolean): Job {
         val write = previewJob
         return app.launchIO {

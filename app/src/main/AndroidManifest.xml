@@ -29,6 +29,22 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
         </service>
+        <service android:name=".system.PauseTile" android:label="@string/pause_title" android:icon="@drawable/ic_pause"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+        </service>
+        <receiver android:name=".system.ScheduleReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <service android:name=".system.ScheduleJob" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.profiles"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/profile_paths"/>
+        </provider>
         <receiver android:name=".system.RecoveryReceiver" android:exported="false"/>
         <service android:name=".system.RecoveryJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE"/>

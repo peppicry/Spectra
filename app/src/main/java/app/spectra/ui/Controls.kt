@@ -4,7 +4,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,7 +44,8 @@ fun PreciseDialog(title: String, value: Int, unit: Scale, dismiss: () -> Unit,
         if (n == unit.neutral && parsed != n) pulse()
         buffer = input(n)
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
+    SpectraDialog(facet=Facet.PALETTE,icon=R.drawable.ic_edit,
+        onDismissRequest = dismiss, title = { Text(title) }, text = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(s(R.string.now_value,label(value)),color = cs.onSurfaceVariant)
@@ -141,10 +141,10 @@ fun FooterActions(secondary: Int, primary: Int, cancel: () -> Unit, accept: () -
     val small = windowWidthDp() < 316 || LocalDensity.current.fontScale > 1.35f
     val compact = windowWidthDp() < 392 && s(secondary).length > 13
     FlowRow(Modifier.fillMaxWidth().padding(top=10.dp,bottom=12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (expressive) 4.dp else 12.dp),verticalArrangement = Arrangement.spacedBy(6.dp),
         maxItemsInEachRow = if (small) 1 else 2) {
         OutlinedButton(cancel, Modifier.weight(1f).heightIn(min = 50.dp).testTag("secondaryFooter"),enabled = secondaryEnabled,
-            shape = CircleShape,contentPadding = PaddingValues(8.dp),
+            shape = actionShape(true,small),contentPadding = PaddingValues(8.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
             border = BorderStroke(1.dp,if (secondaryEnabled) cs.outline else cs.outlineVariant)) {
             if (restore) { Glyph(R.drawable.ic_restart_alt,modifier=Modifier.size(19.dp)); Spacer(Modifier.width(6.dp)) }
@@ -152,7 +152,7 @@ fun FooterActions(secondary: Int, primary: Int, cancel: () -> Unit, accept: () -
                 style=if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
         }
         Button(accept,Modifier.weight(1f).heightIn(min = 50.dp).testTag("primaryFooter"),enabled = primaryEnabled,
-            shape = CircleShape,contentPadding = PaddingValues(8.dp)) {
+            shape = actionShape(false,small),contentPadding = PaddingValues(8.dp)) {
             Text(s(primary),textAlign = TextAlign.Center)
         }
     }

@@ -83,16 +83,19 @@ fun Appearance(model: MainModel, initial: Preferences, dismiss: () -> Unit) {
         val history = if (picked && !dynamic) rememberColor(final.recent,final.accent) else final.recent
         val job = model.save { it.copy(theme = final.theme, accent = final.accent, dynamic = final.dynamic,
             colors = final.colors, recent = history, manualHsl = final.manualHsl,
-            haptics = final.haptics, motion = final.motion) }
+            haptics = final.haptics, motion = final.motion, expressiveDesign = final.expressiveDesign) }
         dismiss()
         job.invokeOnCompletion { model.draft.compareAndSet(final,null) }
     }
-    ModalBottomSheet(onDismissRequest = ::close, sheetState = fullSheetState()) {
+    SpectraSheet(Facet.PALETTE, onDismissRequest = ::close, sheetState = fullSheetState()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).imePadding()) {
-            Text(s(R.string.appearance),style = MaterialTheme.typography.headlineSmall)
+            SheetTitle(R.string.appearance,R.drawable.ic_palette,Facet.PALETTE)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Pick(R.string.theme, listOf(R.string.system_theme, R.string.light, R.string.dark, R.string.amoled).map { s(it) },
-                    p.theme.ordinal) { set(p.copy(theme = Theme.entries[it])) }
+                    p.theme.ordinal,mark={ ThemeMark(it) }) { set(p.copy(theme = Theme.entries[it])) }
+                DesignPicker(p.expressiveDesign) { enabled ->
+                    set(p.copy(expressiveDesign = enabled))
+                }
                 if (available) Toggle(R.string.dynamic,dynamic,if (dynamic) s(R.string.dynamic_active) else null) {
                     focus.clearFocus()
                     code = hex(p.accent)

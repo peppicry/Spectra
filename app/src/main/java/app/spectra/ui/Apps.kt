@@ -120,7 +120,10 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                     SingleChoiceSegmentedButtonRow {
                         listOf(R.string.all_apps,R.string.configured).forEachIndexed { index, label ->
                             SegmentedButton(selected = configured == (index == 1), onClick = { configured = index == 1 },
-                                shape = SegmentedButtonDefaults.itemShape(index,2)) { Text(s(label)) }
+                                colors=selectionColors(),
+                                shape = if (expressive) actionShape(index==0) else SegmentedButtonDefaults.itemShape(index,2)) {
+                                Text(s(label))
+                            }
                         }
                     }
                     FilterChip(system,{ system = !system },{ Text(s(R.string.show_system)) },
@@ -130,12 +133,17 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                 }
             }
         }
-        if (apps == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        else if (rows.isEmpty()) item { Text(s(R.string.no_apps)) }
+        if (apps == null) item { LoadingBar() }
+        else if (rows.isEmpty()) item { EmptyNotice(R.string.no_apps,R.drawable.ic_search) }
         items(rows, key = { it.pkg }) { row ->
             val link = catalog.links[row.pkg]
             val layer = colors.layers[row.pkg]
             val profile = catalog.find(link?.profile)
+            val rowColor = when {
+                link == null && layer == null -> if (expressive) cs.surfaceContainer else Color.Transparent
+                expressive -> lerp(cs.surfaceContainer,profile?.let { rgb(it.color) } ?: cs.primary,.09f)
+                else -> cs.surfaceContainer
+            }
             val bitmap by produceState<ImageBitmap?>(null,row.pkg) {
                 value = withContext(Dispatchers.IO) { runCatching {
                     ctx.packageManager.getApplicationIcon(row.pkg).toBitmap(108,108).asImageBitmap()
@@ -148,10 +156,12 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                         style = MaterialTheme.typography.labelLarge,color=cs.primary)
                     if (profile != null) Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Glyph(profile.symbol.icon,tint=legible(rgb(profile.color),cs.surfaceContainer,3f),
+                        Glyph(profile.symbol.icon,tint=legible(rgb(profile.color),rowColor,3f),
                             modifier=Modifier.size(16.dp))
-                        Text(profile.title(),Modifier.weight(1f,false),maxLines=1,overflow=TextOverflow.Ellipsis,
-                            color=if (link?.enabled == true) cs.primary else cs.onSurfaceVariant,
+                        Text(profile.title(),Modifier.weight(1f,false),maxLines=if (expressive) Int.MAX_VALUE else 1,
+                            overflow=TextOverflow.Ellipsis,
+                            color=if (expressive) legible(if (link?.enabled == true) cs.primary else cs.onSurfaceVariant,rowColor)
+                                else if (link?.enabled == true) cs.primary else cs.onSurfaceVariant,
                             style=MaterialTheme.typography.labelLarge)
                         Text(factor(profile.value),style=MaterialTheme.typography.labelMedium)
                     }
@@ -165,7 +175,7 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                         c.copy(links = c.links + (row.pkg to link.copy(enabled = on)))
                     } },Modifier.semantics { contentDescription = description })
                 } else Glyph(R.drawable.ic_add, s(R.string.choose))
-            }, colors = ListItemDefaults.colors(containerColor = if (link != null || layer != null) cs.surfaceContainer else Color.Transparent),
+            }, colors = ListItemDefaults.colors(containerColor = rowColor),
                 modifier = Modifier.clip(MaterialTheme.shapes.large).clickable {
                     if (forced == null) pkg = row.pkg
                     else associate(row.pkg, forced.id.takeUnless { link?.profile == forced.id })
@@ -173,9 +183,14 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
         }
     }
     pkg?.let { key ->
-        ModalBottomSheet(onDismissRequest = { pkg = null },sheetState=fullSheetState()) {
+        SpectraSheet(Facet.AUTOMATION, onDismissRequest = { pkg = null },sheetState=fullSheetState()) {
             LazyColumn(contentPadding = PaddingValues(16.dp)) {
-                item { Text(rows.find { it.pkg == key }?.name ?: key, style = MaterialTheme.typography.titleLarge) }
+                item {
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        if (expressive) ToneMark(R.drawable.ic_apps,Facet.AUTOMATION,42)
+                        Text(rows.find { it.pkg == key }?.name ?: key, style = MaterialTheme.typography.titleLarge)
+                    }
+                }
                 if (colors.perApp) item {
                     val actual = colors.layers[key] ?: 100
                     var value by rememberSaveable(key,actual) { mutableIntStateOf(actual) }
@@ -201,10 +216,17 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                 item { TextButton({ associate(key,null); pkg = null }) { Text(s(R.string.no_link)) } }
                 if (catalog.profiles.isEmpty()) item { Text(s(R.string.empty_profiles)) }
                 items(catalog.profiles, key = { it.id }) { p ->
+                    val selected = catalog.links[key]?.profile == p.id
+                    val t = if (expressive) profileTones(rgb(p.color)) else null
                     ListItem(content = { Text(p.title()) }, supportingContent = { Text(factor(p.value)) },
-                        leadingContent = { Glyph(p.symbol.icon,tint = legible(rgb(p.color),cs.surface)) },
-                        trailingContent = { if (catalog.links[key]?.profile == p.id) Glyph(R.drawable.ic_check) },
-                        modifier = Modifier.clickable { associate(key,p.id); pkg = null })
+                        leadingContent = { if (expressive) ProfileMark(p,40)
+                            else Glyph(p.symbol.icon,tint = legible(rgb(p.color),cs.surface)) },
+                        trailingContent = { if (selected) Glyph(R.drawable.ic_check) },
+                        colors = if (t==null) ListItemDefaults.colors() else ListItemDefaults.colors(
+                            containerColor=if (selected) t.surface else lerp(cs.surfaceContainer,t.surface,.48f)),
+                        modifier = Modifier.then(if (expressive) Modifier.padding(vertical=3.dp)
+                            .clip(MaterialTheme.shapes.large).semantics { this.selected=selected } else Modifier)
+                            .clickable { associate(key,p.id); pkg = null })
                 }
             }
         }

@@ -41,9 +41,9 @@ internal fun AndroidFilters(model: MainModel, display: DisplayState, actual: Nat
         model.cancelTrialOnStop()
         close()
     }
-    ModalBottomSheet(onDismissRequest = { dismiss() },sheetState=fullSheetState()) {
+    SpectraSheet(Facet.ACCESS, onDismissRequest = { dismiss() },sheetState=fullSheetState()) {
         Column(Modifier.fillMaxWidth().padding(horizontal=18.dp).imePadding()) {
-            Text(s(R.string.android_filters),style=MaterialTheme.typography.headlineSmall)
+            SheetTitle(R.string.android_filters,R.drawable.ic_tune,Facet.ACCESS)
             Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())) {
                 Text(s(R.string.native_hint),Modifier.padding(vertical=10.dp),
                     color=cs.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
@@ -71,7 +71,7 @@ internal fun AndroidFilters(model: MainModel, display: DisplayState, actual: Nat
                 if (display.issue != Problem.NONE) Text(s(problemMessage(display.issue)),
                     style=MaterialTheme.typography.bodySmall,color=cs.error)
             }
-            if (display.applying) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (display.applying) LoadingBar()
             if (active) Text(s(R.string.trial_note,display.trialSeconds),color=cs.primary,
                 style=MaterialTheme.typography.titleSmall)
             FooterActions(if (active) R.string.cancel else R.string.close,

@@ -1,0 +1,12 @@
+<resources>
+    <string name="icon_natural">Natural</string>
+    <string name="style_classic">Classic</string>
+    <string name="style_expressive">Expressive</string>
+    <string name="quick_settings">Quick settings</string>
+    <string name="quick_on">On</string>
+    <string name="quick_off">Off</string>
+    <string name="quick_touch_on">On</string>
+    <string name="quick_touch_off">Off</string>
+    <string name="quick_system_missing">Unavailable</string>
+    <string name="design_automation">Automation</string>
+</resources>

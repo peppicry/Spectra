@@ -61,6 +61,31 @@ class FlowsTest {
         }
     }
 
+    @Test fun compareDoesNotWriteAndLiveChoiceSurvivesNavigation() {
+        Assume.assumeTrue(app.controller.state.value.connection.method == Access.DEMO)
+        runBlocking { app.repo.preferences { it.copy(realtime=true) } }
+        rule.waitUntil(4000) { app.repo.state.value.prefs.realtime }
+        rule.waitForIdle()
+        find(R.string.live).performScrollTo().performClick()
+        rule.waitUntil(4000) { !app.repo.state.value.prefs.realtime }
+        val before = app.controller.state.value
+        open("PROFILES")
+        find(R.string.compare_profiles).performClick()
+        tag("compareIntensity").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(50f) }
+        find(R.string.compare_detail).performScrollTo().performClick()
+        find(R.string.compare_advanced).performScrollTo().performClick()
+        find(R.string.compare_gamma).performScrollTo().assertIsDisplayed()
+        tag("primaryFooter").assertIsNotEnabled()
+        button(R.string.close).performClick()
+        open("HOME")
+        rule.waitForIdle()
+        Assert.assertEquals(before.requested,app.controller.state.value.requested)
+        Assert.assertFalse(app.repo.state.value.prefs.realtime)
+        tag("displayScale").performSemanticsAction(SemanticsActions.SetProgress) { it(123f) }
+        rule.waitUntil(4000) { app.controller.state.value.selected==123 }
+        tag("displayScale").performSemanticsAction(SemanticsActions.SetProgress) { it(before.selected.toFloat()) }
+    }
+
     @Test fun localBackupAndRestore() {
         val repo = app.repo
         val file = java.io.File(app.cacheDir,"test-backup.json")
@@ -139,6 +164,9 @@ class FlowsTest {
     @Test fun demoAdjustAndRestore() {
         ready()
         Assume.assumeTrue(app.controller.state.value.connection.method == Access.DEMO)
+        runBlocking { app.repo.preferences { it.copy(realtime=false) } }
+        rule.waitUntil(5000) { !app.repo.state.value.prefs.realtime }
+        rule.waitForIdle()
         find(R.string.apply).assertIsNotEnabled()
         button(R.string.increment).performClick()
         rule.waitUntil(4000) { app.controller.state.value.selected == 101 }
@@ -542,7 +570,7 @@ class FlowsTest {
         val state = MutableStateFlow(DisplayState(connection.copy(read=Reading(problem=Problem.FILTER))))
         val writes = mutableListOf<Tuning>()
         val first = Job()
-        val records = Records(prefs=Preferences(motion=false,haptics=false))
+        val records = Records(prefs=Preferences(motion=false,haptics=false,realtime=false))
         fun complete(edit: Tuning) {
             state.value = DisplayState(connection.copy(colors=ColorStatus(tuning=edit,matrix=true)),trialSeconds=12)
         }

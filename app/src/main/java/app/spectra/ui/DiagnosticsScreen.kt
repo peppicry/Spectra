@@ -54,11 +54,18 @@ private fun InfoCard(title: String, icon: Int, background: Color = cs.surfaceCon
         Row(Modifier.fillMaxWidth().then(if (expandable) Modifier.clickable { pulse(); open = !open }
             else Modifier).padding(horizontal=18.dp,vertical=16.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Glyph(icon,tint=cs.primary,modifier=Modifier.size(21.dp))
+            if (expressive) FacetIcon(icon,when (icon) {
+                R.drawable.ic_link -> Facet.ACCESS
+                R.drawable.ic_shield -> Facet.GENERAL
+                R.drawable.ic_contrast -> Facet.PALETTE
+                R.drawable.ic_settings -> Facet.LAB
+                else -> Facet.DATA
+            },!expandable || open)
+            else Glyph(icon,tint=cs.primary,modifier=Modifier.size(21.dp))
             Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
             if (expandable) Glyph(R.drawable.ic_expand_more,
                 label=s(if (open) R.string.section_open else R.string.section_closed),
-                modifier=Modifier.rotate(if (open) 180f else 0f))
+                modifier=Modifier.rotate(expansionAngle(open)))
         }
         val body: @Composable ColumnScope.() -> Unit = {
             Column(Modifier.fillMaxWidth().padding(horizontal=18.dp).padding(bottom=16.dp),
@@ -161,7 +168,13 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
             c.problem in listOf(Problem.NO_SERVICE,Problem.WRONG_UID,Problem.LOST) -> s(R.string.shizuku)
         else -> null
     }
+    val panel = androidx.compose.ui.platform.LocalView.current.display
+    @Suppress("NewApi")
+    val ratio = remember(panel,display.checkedAt) {
+        runCatching { panel?.takeIf { it.isHdrSdrRatioAvailable }?.hdrSdrRatio?.takeIf { it.isFinite() && it >= 1f } }.getOrNull()
+    }
     val technical = listOfNotNull(
+        ratio?.let { Detail(s(R.string.hdr_ratio),String.format(locale,"%.2f×",it)) },
         Detail(s(R.string.diag_model),Build.MODEL),Detail(s(R.string.diag_manufacturer),Build.MANUFACTURER),
         Detail("Android",Build.VERSION.RELEASE),Detail(s(R.string.diag_api),Build.VERSION.SDK_INT.toString()),
         one?.let { Detail("One UI",it) },
@@ -186,14 +199,14 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
                 else Glyph(R.drawable.ic_refresh,s(R.string.diag_refresh))
             }
         },colors=TopAppBarDefaults.topAppBarColors(containerColor=cs.background))
-    },containerColor=cs.background,snackbarHost={ SnackbarHost(snackbar) }) { insets ->
+    },containerColor=cs.background,snackbarHost={ MessageHost(snackbar) }) { insets ->
         Box(Modifier.fillMaxSize().padding(insets),contentAlignment=Alignment.TopCenter) {
             Column(Modifier.widthIn(max=720.dp).fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal=16.dp).padding(bottom=24.dp).testTag("diagnosticsScreen"),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text(s(R.string.diag_updated)+" · "+updated,Modifier.padding(horizontal=4.dp),
                     color=cs.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
-                Reveal(busy) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                Reveal(busy) { LoadingBar() }
                 InfoCard(linkTitle,R.drawable.ic_link,cs.surfaceContainerHigh) {
                     ConnectionSummary(c)
                     Fact(link[1])
@@ -275,7 +288,8 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
         }
     }
     explanation?.let { item ->
-        AlertDialog(onDismissRequest={ explanation=null },title={ Text(item.label) },
+        SpectraDialog(facet=Facet.DIAGNOSTICS,icon=R.drawable.ic_info,
+        onDismissRequest={ explanation=null },title={ Text(item.label) },
             text={ Text(s(requireNotNull(item.explanation))) },
             confirmButton={ TextButton({ explanation=null }) { Text(s(R.string.ok)) } })
     }

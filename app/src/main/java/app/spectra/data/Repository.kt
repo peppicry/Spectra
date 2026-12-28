@@ -16,7 +16,8 @@ import java.io.IOException
 private val Context.store by preferencesDataStore("spectra")
 
 data class Records(val prefs: Preferences = Preferences(), val catalog: Catalog = Catalog(),
-                   val original: Int? = null, val ready: Boolean = false, val failed: Boolean = false)
+                   val original: Int? = null, val ready: Boolean = false, val failed: Boolean = false,
+                   val schedule: List<Daily> = emptyList())
 
 /** Recollect the same store. Never replace unreadable data with defaults. */
 internal class RecordReader(source: Flow<Records>, scope: CoroutineScope) {
@@ -63,6 +64,21 @@ class Repository(private val context: Context, scope: CoroutineScope) {
     private val options = stringPreferencesKey("settings")
     private val collection = stringPreferencesKey("catalog")
     private val captured = intPreferencesKey("original")
+    // Local automation is deliberately excluded from both kinds of backup.
+    private val slots = stringPreferencesKey("daily")
+    private fun schedule(raw: String?): List<Daily> {
+        val obj = org.json.JSONObject(raw ?: "{}")
+        return obj.keys().asSequence().map { Daily(it.toInt(),obj.getString(it)) }.sortedBy { it.minute }.toList()
+    }
+    suspend fun schedule(minute: Int, profile: String?) {
+        db.edit { data ->
+            val book = data[collection]?.let(Json::catalog) ?: Catalog()
+            require(minute in 0..1439 && (profile == null || book.find(profile) != null))
+            val items = org.json.JSONObject(data[slots] ?: "{}")
+            if (profile == null) items.remove(minute.toString()) else items.put(minute.toString(),profile)
+            data[slots] = items.toString()
+        }
+    }
     private val autoBase = intPreferencesKey("auto_base")
     private val autoOwned = intPreferencesKey("auto_owned")
     private val beforeColors = stringPreferencesKey("auto_before_colors")
@@ -87,7 +103,8 @@ class Repository(private val context: Context, scope: CoroutineScope) {
     }
     private val reader = RecordReader(db.data.map { data ->
         Records(data[options]?.let(Json::preferences) ?: Preferences(),
-            data[collection]?.let(Json::catalog) ?: Catalog(), data[captured], true)
+            data[collection]?.let(Json::catalog) ?: Catalog(), data[captured], true,
+            schedule=schedule(data[slots]))
     }.flowOn(Dispatchers.IO),scope)
     val state = reader.state
 
@@ -97,7 +114,14 @@ class Repository(private val context: Context, scope: CoroutineScope) {
         db.edit { it[options] = Json.encode(edit(it[options]?.let(Json::preferences) ?: Preferences())) }
     }
     suspend fun catalog(edit: (Catalog) -> Catalog) {
-        db.edit { it[collection] = Json.encode(edit(it[collection]?.let(Json::catalog) ?: Catalog())) }
+        db.edit { data ->
+            val next = edit(data[collection]?.let(Json::catalog) ?: Catalog())
+            data[collection] = Json.encode(next)
+            if (data[slots] != null) {
+                val valid = schedule(data[slots]).filter { next.find(it.profile) != null }
+                data[slots] = org.json.JSONObject(valid.associate { it.minute.toString() to it.profile }).toString()
+            }
+        }
     }
     suspend fun capture(value: Int?) {
         db.edit { if (value == null) it.remove(captured) else it[captured] = value }
@@ -118,7 +142,7 @@ class Repository(private val context: Context, scope: CoroutineScope) {
             }
             if (profiles) {
                 val c = Json.catalog(text)
-                catalog { c }
+                db.edit { it[collection] = Json.encode(c); it.remove(slots) }
             } else {
                 val p = Json.preferences(text)
                 // A backup is not consent to install packages or join a new release channel.

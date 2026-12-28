@@ -40,13 +40,15 @@ fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: ()
         }
     }
     val initial = remember { if (fromLab) model.screenDraft ?: records.prefs.lab else display.colors.tuning.lab() }
-    ScreenColorEditor(model.display, initial, records, model::preview, model::endTrial, close)
+    ScreenColorEditor(model.display, initial, records, model::preview, model::endTrial, close,
+        saveLive={ v -> model.save { it.copy(realtime=v) } })
 }
 
 @Composable
 internal fun ScreenColorEditor(
     state: StateFlow<DisplayState>, initial: LabSettings, records: Records,
-    preview: (Tuning) -> Job, endTrial: (Boolean) -> Job, close: () -> Unit
+    preview: (Tuning) -> Job, endTrial: (Boolean) -> Job, close: () -> Unit,
+    saveLive: (Boolean) -> Unit = {}
 ) {
     val display by state.collectAsStateWithLifecycle()
     val current = display.colors.tuning
@@ -55,7 +57,9 @@ internal fun ScreenColorEditor(
     var custom by rememberSaveable { mutableStateOf(initial.matrix) }
     var edits by rememberSaveable { mutableStateOf(initial.edits) }
     var reset by remember { mutableIntStateOf(0) }
-    var live by remember { mutableStateOf(false) }
+    var live by remember { mutableStateOf(records.prefs.realtime) }
+    // Loading a draft, rotating or reconnecting must never start a display test.
+    var interacting by remember { mutableStateOf(false) }
     var profiles by remember { mutableStateOf(false) }
     val coefficient = remember(cells) { cells.map(LabSettings::coefficient) }
     val draft = remember(levels,coefficient,custom,edits) {
@@ -70,9 +74,10 @@ internal fun ScreenColorEditor(
     val saved = remember(records.catalog) { records.catalog.profiles.filter { it.tuning != null } }
     var previouslyActive by remember { mutableStateOf(false) }
     var finishing by remember { mutableStateOf(false) }
-    val sending = liveColorPreview(state,live && canWrite && !finishing && display.issue == Problem.NONE,
+    val sending = liveColorPreview(state,live && interacting && canWrite && !finishing && display.issue == Problem.NONE,
         draft.takeIf { valid },preview)
     fun load(lab: LabSettings) {
+        interacting = false
         levels = lab.levels
         cells = lab.cells
         custom = lab.matrix
@@ -80,26 +85,26 @@ internal fun ScreenColorEditor(
         reset++
     }
     fun dismiss() {
-        live = false
+        interacting = false
         if (active || display.applying || sending) endTrial(false)
         close()
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { live = false }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { interacting = false }
     LaunchedEffect(active,canWrite,display.issue) {
-        if ((previouslyActive && !active) || !canWrite || display.issue != Problem.NONE) live = false
+        if ((previouslyActive && !active) || !canWrite || display.issue != Problem.NONE) interacting = false
         previouslyActive = active
     }
-    ModalBottomSheet(onDismissRequest = { dismiss() },sheetState = fullSheetState()) {
+    SpectraSheet(Facet.GENERAL, onDismissRequest = { dismiss() },sheetState = fullSheetState()) {
         val focus = LocalFocusManager.current
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).imePadding()) {
             val pulse = feedback()
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
                 itemVerticalAlignment=Alignment.CenterVertically) {
-                Text(s(R.string.screen_colors),Modifier.padding(end=8.dp),style=MaterialTheme.typography.headlineSmall)
+                SheetTitle(R.string.screen_colors,R.drawable.ic_tune,Facet.GENERAL,Modifier.padding(end=8.dp))
                 if (canWrite) {
                     val enabled = !finishing && (live || (!display.applying && display.issue == Problem.NONE))
                     Row(Modifier.heightIn(min=48.dp).testTag("liveScreenColors")
-                        .toggleable(live,enabled,Role.Switch) { pulse(); live=it },
+                        .toggleable(live,enabled,Role.Switch) { pulse(); live=it; interacting=it; saveLive(it) },
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(s(R.string.screen_live),style=MaterialTheme.typography.labelLarge,
                             color=if (live) cs.primary else cs.onSurfaceVariant)
@@ -121,11 +126,9 @@ internal fun ScreenColorEditor(
                     if (current.neutral && draft != null) ColorMatrix(edits.matrix(draft.levels,draft.mix)) else null
                 }
                 Preview(saturation,saturation,Modifier.heightIn(max=160.dp),extra=simulated,compact=true)
-                if (!live && !current.neutral && pending) Text(s(R.string.active_preview),
-                    color=cs.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
                 ColorFields(levels,cells,custom,coefficient,reset,
-                    { levels=it },{ cells=it },{ custom=it })
-                MoreColors(edits) { edits=it }
+                    { levels=it; interacting=true },{ cells=it; interacting=true },{ custom=it; interacting=true })
+                MoreColors(edits) { edits=it; interacting=true }
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ load(records.prefs.lab) }) {
                         Glyph(R.drawable.ic_science,modifier=Modifier.size(18.dp))
@@ -134,9 +137,10 @@ internal fun ScreenColorEditor(
                     }
                     if (saved.isNotEmpty()) Box {
                         OutlinedButton({ profiles=true }) { Text(s(R.string.use_profile_colors)) }
-                        DropdownMenu(profiles,{ profiles=false }) {
+                        SpectraMenu(profiles,{ profiles=false }) {
                             saved.forEach { p ->
-                                DropdownMenuItem(text={ Text(p.title()) },onClick={
+                                SpectraItem(text={ Text(p.title()) },
+                                    leadingIcon=if(expressive) ({ ProfileMark(p) }) else null,onClick={
                                     load(requireNotNull(p.tuning).lab())
                                     profiles=false
                                 })
@@ -152,7 +156,7 @@ internal fun ScreenColorEditor(
                 }
             }
             Box(Modifier.fillMaxWidth().height(4.dp)) {
-                if (display.applying && !live) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (display.applying && !live) LoadingBar()
             }
             val issue = when {
                 !valid && draft != null -> R.string.unsafe_tuning
@@ -165,11 +169,11 @@ internal fun ScreenColorEditor(
                 Modifier.testTag("trialTimer"),color=cs.primary,style=MaterialTheme.typography.titleSmall)
             val keep = active && !pending
             FooterActions(if (active || sending || display.applying) R.string.cancel else R.string.close,
-                if (live || keep) R.string.keep_screen else R.string.screen_trial,{ dismiss() },{
+                if (live && interacting || keep) R.string.keep_screen else R.string.screen_trial,{ dismiss() },{
                     focus.clearFocus()
                     if (keep) {
                         finishing = true
-                        live = false
+                        interacting = false
                         scope.launch {
                             endTrial(true).join()
                             if (state.value.issue == Problem.NONE) close()
@@ -177,7 +181,7 @@ internal fun ScreenColorEditor(
                         }
                     } else draft?.let { preview(it) }
                 }, secondaryEnabled=!finishing, primaryEnabled=canWrite && !finishing && !sending &&
-                    !display.applying && valid && (keep || (!live && pending)))
+                    !display.applying && valid && (keep || ((!live || !interacting) && pending)))
         }
     }
 }

@@ -119,7 +119,8 @@ internal fun ConnectionSummary(c: Connection) {
 
 @Composable
 private fun MethodPicker(c: Connection, configured: Access, close: () -> Unit, select: (Access) -> Unit) {
-    AlertDialog(onDismissRequest=close,title={ Text(s(R.string.access_choose)) },text={
+    SpectraDialog(facet=Facet.ACCESS,icon=R.drawable.ic_shield,
+        onDismissRequest=close,title={ Text(s(R.string.access_choose)) },text={
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).selectableGroup()) {
             Access.entries.forEach { option ->
                 val selected = option == configured
@@ -134,7 +135,14 @@ private fun MethodPicker(c: Connection, configured: Access, close: () -> Unit, s
                     .selectable(selected,role=Role.RadioButton,onClick={ select(option) })
                     .padding(vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    Glyph(icon,tint=if (selected) cs.primary else cs.onSurfaceVariant)
+                    if (expressive) ToneMark(icon,when (option) {
+                        Access.AUTO -> Facet.GENERAL
+                        Access.SYSTEM -> Facet.ACCESS
+                        Access.ROOT -> Facet.DIAGNOSTICS
+                        Access.SHIZUKU -> Facet.AUTOMATION
+                        Access.DEMO -> Facet.LAB
+                    },36,selected)
+                    else Glyph(icon,tint=if (selected) cs.primary else cs.onSurfaceVariant)
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                         Text(s(option.label),style=MaterialTheme.typography.titleSmall,color=cs.onSurface)
                         Text(s(hint),style=MaterialTheme.typography.bodySmall)
@@ -189,11 +197,11 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
             verifying = false
         }
     }
-    ModalBottomSheet(onDismissRequest=dismiss,sheetState=fullSheetState()) {
+    SpectraSheet(Facet.ACCESS, onDismissRequest=dismiss,sheetState=fullSheetState()) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start=20.dp,end=20.dp,bottom=16.dp).testTag("accessSheet"),
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Text(s(R.string.access),style=MaterialTheme.typography.headlineSmall)
+            SheetTitle(R.string.access,R.drawable.ic_shield,Facet.ACCESS)
             Panel { Box(Modifier.padding(16.dp)) { ConnectionSummary(c) } }
             if (c.problem != Problem.NONE) Text(s(c.problem.label),style=MaterialTheme.typography.bodySmall,
                 color=cs.onSurfaceVariant)

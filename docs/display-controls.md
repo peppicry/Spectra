@@ -2,7 +2,7 @@
 
 ## What each connection can do
 
-With **Shizuku running as System**, open **Home → Screen colors**. Leave **Live preview** off while you set up the colors. Tap **Test on screen**, then tap **Keep** within 12 seconds. You can also try the effect on a single photo in **Lab** and choose **Edit screen colors** to copy it over.
+With **Shizuku running as System**, open **Home → Screen colors**. Turn off **Live preview** to edit before testing. Tap **Test on screen**, then **Keep** within 12 seconds. You can also try the effect on a single photo in **Lab** and choose **Edit screen colors** to copy it over.
 
 With **Shizuku running as the ADB shell**, the saturation slider runs from grayscale to the current base value. **Home → Android filters** shows the settings available on your phone. Android keeps the settings you confirm, even when you switch profiles.
 

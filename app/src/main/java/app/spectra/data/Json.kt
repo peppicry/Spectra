@@ -20,6 +20,7 @@ object Json {
 
     fun encode(p: Preferences) = JSONObject().apply {
         put("type", "spectra.settings")
+        put("expressiveDesign", p.expressiveDesign)
         put("theme", p.theme.name); put("accent", p.accent); put("dynamic", p.dynamic)
         put("colors", JSONArray(p.colors)); put("haptics", p.haptics); put("motion", p.motion)
         put("access", p.access.name); put("realtime", p.realtime)
@@ -51,7 +52,7 @@ object Json {
         require(saved.length() <= 32)
         Preferences(Theme.valueOf(text("theme")), integer("accent", 0..0xFFFFFF), bool("dynamic"),
             List(saved.length()) { (saved.get(it) as Int).also { x -> require(x in 0..0xFFFFFF) } }.distinct(),
-            bool("haptics"), bool("motion"), Access.valueOf(text("access")), bool("realtime"),
+            bool("haptics"), bool("motion"), Access.valueOf(text("access")), if (has("realtime")) bool("realtime") else true,
             bool("startup"), bool("boot"), bool("automation"), Lock.valueOf(text("lock")),
             Exit.valueOf(text("exit")), integer("settleMs", 80..1500),
             text("language").also { require(it in listOf("", "pt-BR", "de", "en")) },
@@ -65,7 +66,8 @@ object Json {
                 require(data.length() == 3)
                 fun number(i: Int) = (data.get(i) as Number).toFloat()
                 Hsl(number(0),number(1),number(2)).takeIf { it.toRgb() == getInt("accent") }
-            } else null)
+            } else null,
+            expressiveDesign = has("expressiveDesign") && bool("expressiveDesign"))
     }
 
     private fun updates(obj: JSONObject): UpdateOptions = with(obj) {
@@ -91,14 +93,23 @@ object Json {
         put("dim",e.dim)
         put("effect",e.effect.name)
         put("amount",e.amount)
+        if (e.hasEndpoints) {
+            put("shadows",JSONArray(e.shadows))
+            put("highlights",JSONArray(e.highlights))
+        }
     }
 
     private fun readEdits(obj: JSONObject): ColorEdits {
         if (!obj.has("edits")) return ColorEdits()
         return with(obj.getJSONObject("edits")) {
+            fun channels(key: String) = if (!has(key)) List(3) { 0 } else getJSONArray(key).let { values ->
+                require(values.length() == 3)
+                List(3) { values.get(it) as Int }
+            }
             ColorEdits(integer("warmth",-100..100),integer("tint",-100..100),integer("hue",-180..180),
                 integer("blue",0..100),integer("brightness",-100..100),integer("black",-100..100),
-                integer("white",-100..100),integer("dim",0..80),Effect.valueOf(text("effect")),integer("amount",0..100))
+                integer("white",-100..100),integer("dim",0..80),Effect.valueOf(text("effect")),integer("amount",0..100),
+                channels("shadows"),channels("highlights"))
         }
     }
 
@@ -122,12 +133,41 @@ object Json {
             integer("percent",0..100),optBoolean("androidInversion",false))
     }
 
+    // Older builds still understand the base symbol. Explicit choices take
+    // precedence over the fallback for Natural profiles saved before the leaf.
+    private fun JSONObject.writeIcon(profile: Profile) = apply {
+        put("symbol",profile.symbol.family.name)
+        if (profile.symbol.family == Symbol.ORIGINAL) put("icon",profile.symbol.name)
+    }
+
+    private fun JSONObject.readIcon(name: String): Symbol {
+        val base = Symbol.valueOf(text("symbol"))
+        if (has("icon")) return Symbol.valueOf(text("icon")).also { require(it.family == base) }
+        return if (base == Symbol.ORIGINAL && name.trim().equals("Natural",ignoreCase=true))
+            Symbol.NATURAL else base
+    }
+
+    fun share(p: Profile, title: String): String = JSONObject().apply {
+        put("type","spectra.profile")
+        put("name",title); put("value",p.value); put("color",p.color); writeIcon(p)
+        p.tuning?.let { put("tuning",tuning(it)) }
+    }.toString()
+
+    fun single(raw: String): Profile = with(JSONObject(raw)) {
+        requireKind("profile")
+        val name = text("name").trim()
+        require(name.isNotEmpty() && name.length <= 60 && name.none(Char::isISOControl))
+        Profile(java.util.UUID.randomUUID().toString(), name, integer("value",0..200),
+            readIcon(name),integer("color",0..0xffffff),
+            tuning = if (has("tuning")) tuning(getJSONObject("tuning")) else null)
+    }
+
     fun encode(c: Catalog) = JSONObject().apply {
         put("type", "spectra.profiles"); put("default", c.standard); put("last", c.last)
         put("profiles", JSONArray().apply {
             c.profiles.forEach { p ->
                 put(JSONObject().put("id", p.id).put("name", p.name).put("value", p.value)
-                    .put("color", p.color).put("symbol", p.symbol.name).put("favorite", p.favorite)
+                    .put("color", p.color).writeIcon(p).put("favorite", p.favorite)
                     .put("tuning",p.tuning?.let { tuning(it) }))
             }
         })
@@ -148,7 +188,7 @@ object Json {
                 val name = text("name")
                 require(id.matches(key) && name.length <= 60 && name.none(Char::isISOControl))
                 require(name.isNotBlank() || key.matches(Regex("preset[0-5]")))
-                Profile(key, name, integer("value", 0..200), Symbol.valueOf(text("symbol")),
+                Profile(key, name, integer("value", 0..200), readIcon(name),
                     integer("color", 0..0xffffff), bool("favorite"),
                     if (has("tuning")) tuning(getJSONObject("tuning")) else null)
             }

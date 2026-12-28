@@ -40,7 +40,8 @@ internal class HomeContrast {
 }
 
 @Composable
-internal fun ContrastControl(model: MainModel, state: DisplayState, control: HomeContrast) {
+internal fun ContrastControl(model: MainModel, state: DisplayState, control: HomeContrast, realtime: Boolean,
+                             entry: MutableState<Boolean>? = null) {
     val scope = rememberCoroutineScope()
     val local = state.connection.local
     val current = state.colors.tuning
@@ -49,7 +50,7 @@ internal fun ContrastControl(model: MainModel, state: DisplayState, control: Hom
     val valid = local || state.colors.readable(draft)
     val pending = level != control.current(state)
     val active = control.testing && state.trialSeconds > 0
-    var live by remember { mutableStateOf(false) }
+    val live = realtime && !local
     var finishing by remember { mutableStateOf(false) }
     var lastWrite by remember { mutableStateOf<Job?>(null) }
 
@@ -61,10 +62,8 @@ internal fun ContrastControl(model: MainModel, state: DisplayState, control: Hom
         control.testing = false
         control.draft = null
         lastWrite = null
-        live = false
     }
     fun finish(keep: Boolean) {
-        live = false
         finishing = true
         scope.launch {
             model.endTrial(keep).join()
@@ -81,8 +80,8 @@ internal fun ContrastControl(model: MainModel, state: DisplayState, control: Hom
         write.join()
         if (!finishing && model.display.value.trialSeconds == 0) reset()
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { live = false }
-    LaunchedEffect(state.issue) { if (state.issue != Problem.NONE) live = false }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { control.draft = null }
+    LaunchedEffect(state.issue) { if (state.issue != Problem.NONE) control.draft = null }
     DisposableEffect(control) {
         onDispose {
             if (control.testing && !finishing) model.endTrial(false)
@@ -90,9 +89,9 @@ internal fun ContrastControl(model: MainModel, state: DisplayState, control: Hom
         }
     }
 
-    FactorControl(level,{ control.draft = it },{},contrast=true,showTitle=false)
+    FactorControl(level,{ control.draft = it },{},contrast=true,showTitle=false,entry=entry)
     if (!local) Toggle(R.string.live,live,enabled = !finishing &&
-        (live || (!state.applying && state.issue == Problem.NONE))) { live=it }
+        (live || (!state.applying && state.issue == Problem.NONE))) { v -> model.save { it.copy(realtime=v) } }
 
     Column(Modifier.fillMaxWidth().padding(horizontal=16.dp)) {
         if (!valid || state.issue != Problem.NONE) {

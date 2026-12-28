@@ -12,7 +12,9 @@ import java.util.Locale
 class ColorPipelineTest {
     private val base = DisplayBase(120,.8680144f)
     private val red = Tuning(listOf(100,60,100,100))
-    private class Journal : ColorStore {
+    private class Journal : ColorStore, AdjustmentStore {
+        override var last: Adjustment? = null
+        override var pause: Pause? = null
         override var pendingChange: DisplayChange? = null
         override var pendingNative: NativeTrial? = null
         override var owned: Composition? = null
@@ -21,6 +23,59 @@ class ColorPipelineTest {
         override fun approved(tuning: Tuning) = tuning.neutral || tuning in confirmed
         override fun approve(tuning: Tuning) { confirmed += tuning }
     }
+    @Test fun comparisonRestoresBothValuesAndConfirmsOnlyOnKeep() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        val start = Adjustment.from(ctrl.state.value.connection)!!
+        assertTrue(ctrl.preview(red,135,start))
+        assertEquals(135,port.config.factor)
+        assertEquals(red,port.config.tuning)
+        assertFalse(journal.approved(red))
+        assertTrue(ctrl.endTrial(false))
+        assertEquals(Composition(base),port.config)
+        assertFalse(journal.hasPending)
+        assertTrue(ctrl.preview(red,135,start))
+        assertTrue(ctrl.endTrial(true))
+        assertTrue(journal.approved(red))
+        assertEquals(120,ctrl.state.value.previous)
+        assertEquals(135,ctrl.state.value.confirmed)
+        assertFalse(ctrl.preview(Tuning(),100,start))
+        assertEquals(135,port.config.factor)
+    }
+
+    @Test fun pausePersistsAndDoesNotOverwriteExternalChange() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.apply(130))
+        assertEquals(PauseResult.RESTORED,ctrl.togglePause(120))
+        assertEquals(120,port.config.factor)
+        assertFalse(ctrl.apply(110,automatic=true))
+        val reopened = DisplayController(backgroundScope,{},{},journal){port}
+        reopened.connect(Access.SYSTEM)
+        assertTrue(reopened.paused.value)
+        assertEquals(PauseResult.RESUMED,reopened.togglePause(120))
+        assertEquals(130,port.config.factor)
+        assertEquals(PauseResult.RESTORED,reopened.togglePause(120))
+        port.config=Composition(base.copy(saturation=125))
+        reopened.inspect()
+        assertEquals(PauseResult.CHANGED,reopened.togglePause(120))
+        assertEquals(125,port.config.factor)
+        assertFalse(reopened.paused.value)
+    }
+
+    @Test fun pauseWithoutProofNeverWrites() = runTest {
+        val port = Port()
+        val ctrl = DisplayController(backgroundScope,{},{},Journal()){port}
+        ctrl.connect(Access.SYSTEM)
+        assertEquals(PauseResult.HELD,ctrl.togglePause(100))
+        assertEquals(PauseResult.RESUMED,ctrl.togglePause(100))
+        assertEquals(0,port.direct+port.matrices)
+    }
+
     private inner class Port(val uid: Int = 1000, val method: Access = when (uid) {
         0 -> Access.ROOT
         2000 -> Access.SHIZUKU

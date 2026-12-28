@@ -65,6 +65,7 @@ class FocusService : AccessibilityService() {
             } else {
                 unregisterReceiver(screen)
                 last = null
+                app.timetable.focus = null
             }
             registered = on
         }
@@ -81,6 +82,7 @@ class FocusService : AccessibilityService() {
             window.startsWith("android.widget.") || window.contains("Dialog")) return
         if (pkg == last || locked()) return
         last = pkg
+        app.timetable.focus = pkg
         schedule()
     }
 
@@ -97,8 +99,11 @@ class FocusService : AccessibilityService() {
                 serial.withLock {
                     if (mine != revision) return@withLock
                     val data = app.repo.ready()
+                    if (app.controller.paused.value) return@withLock
                     val original = app.repo.session()
-                    val plan = Automation.target(target, off, data.prefs, data.catalog, original) ?: return@withLock
+                    val fallback = Automation.target(target, off, data.prefs, data.catalog, original)
+                    val timed = if (!off && fallback?.done == true) app.timetable.active(data) else null
+                    val plan = timed?.let { Plan(it.value,it.id,done=true) } ?: fallback ?: return@withLock
                     val display = app.controller.state.value
                     val actual = display.identified ?: return@withLock
                     if (!display.connection.online || !display.connection.usable) return@withLock
@@ -114,7 +119,7 @@ class FocusService : AccessibilityService() {
                     if (actual != pending.owned || display.colors.tuning != colors) {
                         app.repo.session(pending)
                         if (!app.controller.apply(plan.value, plan.profile, expected = actual,
-                            tuning = colors, expectedColors = display.colors.tuning)) {
+                            tuning = colors, expectedColors = display.colors.tuning,automatic=true)) {
                             if (app.controller.state.value.identified == actual) app.repo.session(original)
                             return@withLock
                         }
@@ -126,6 +131,7 @@ class FocusService : AccessibilityService() {
     }
     override fun onInterrupt() { settling?.cancel() }
     override fun onUnbind(intent: Intent?): Boolean {
+        app.timetable.focus = null
         connected.value = false
         observing?.cancel()
         settling?.cancel()
@@ -134,7 +140,7 @@ class FocusService : AccessibilityService() {
             serial.withLock {
                 val session = app.repo.session() ?: return@withLock
                 if (app.controller.apply(session.baseline, expected = session.owned,
-                    tuning = session.beforeColors,expectedColors = session.ownedColors)) app.repo.session(null)
+                    tuning = session.beforeColors,expectedColors = session.ownedColors,automatic=true)) app.repo.session(null)
             }
         }
         return super.onUnbind(intent)

@@ -1,6 +1,8 @@
 package app.spectra.lab
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,6 +50,25 @@ internal fun MoreColors(e: ColorEdits, change: (ColorEdits) -> Unit) {
         Adjustment(R.string.extra_dim,e.dim,Scale.DIM) { change(e.copy(dim=it)) }
         ResetSection(e.hasLight) { change(e.copy(brightness=0,black=0,white=0,dim=0)) }
     }
+    val endpoints = (e.shadows + e.highlights).count { it != 0 }
+    Group(R.string.rgb_points, if (endpoints == 0) s(R.string.rgb_points_hint) else s(R.string.adjusted_count,endpoints),
+        e.hasEndpoints,open == 4,{ expand(4) }) {
+        var white by rememberSaveable { mutableStateOf(false) }
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            FilterChip(!white,{ white=false },{ Text(s(R.string.black_point)) },Modifier.weight(1f))
+            FilterChip(white,{ white=true },{ Text(s(R.string.white_point)) },Modifier.weight(1f))
+        }
+        val points = if (white) e.highlights else e.shadows
+        key(white) {
+            listOf(R.string.red,R.string.green,R.string.blue).forEachIndexed { index, label ->
+                Adjustment(label,points[index],Scale.ADJUST) { v ->
+                    val next = points.toMutableList().apply { set(index,v) }
+                    change(if (white) e.copy(highlights=next) else e.copy(shadows=next))
+                }
+            }
+        }
+        ResetSection(e.hasEndpoints) { change(e.copy(shadows=List(3){0},highlights=List(3){0})) }
+    }
     Group(R.string.edit_effects, s(e.effect.label),e.effect != Effect.NONE,open == 3,{expand(3)}) {
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Effect.entries.forEach { effect ->
@@ -58,7 +79,7 @@ internal fun MoreColors(e: ColorEdits, change: (ColorEdits) -> Unit) {
                     }) else null)
             }
         }
-        if (e.blendable) Adjustment(R.string.effect_amount,e.amount,Scale.RELATIVE) {
+        if (e.blendable || e.effect == Effect.NEGATIVE && e.amount != 100) Adjustment(R.string.effect_amount,e.amount,Scale.RELATIVE) {
             change(e.copy(amount=it))
         }
     }
@@ -68,15 +89,37 @@ internal fun MoreColors(e: ColorEdits, change: (ColorEdits) -> Unit) {
 private fun Group(title: Int, detail: String, changed: Boolean, expanded: Boolean, toggle: () -> Unit,
                   content: @Composable ColumnScope.() -> Unit) {
     val state = s(if (expanded) R.string.section_open else R.string.section_closed)
-    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable(role=Role.Button,onClick=toggle)
+    val facet = when (title) {
+        R.string.edit_color -> Facet.LAB
+        R.string.edit_light -> Facet.UPDATES
+        R.string.rgb_points -> Facet.GENERAL
+        else -> Facet.DIAGNOSTICS
+    }
+    val tint = if (expressive) tones(facet) else null
+    val background = if (tint == null) cs.surfaceContainerHigh else if (expanded) tint.surface
+        else lerp(cs.surfaceContainer,tint.surface,.64f)
+    val group = if (expressive) Modifier.clip(MaterialTheme.shapes.large).background(background) else Modifier
+    Row(Modifier.fillMaxWidth().then(if (expressive) Modifier.padding(vertical=3.dp) else Modifier)
+        .then(group).heightIn(min=64.dp).clickable(role=Role.Button,onClick=toggle)
+        .padding(horizontal=if (expressive) 14.dp else 0.dp)
         .semantics { stateDescription=state }.padding(vertical=8.dp),
         verticalAlignment=Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(s(title),style=MaterialTheme.typography.titleMedium)
-            Text(detail,style=MaterialTheme.typography.bodySmall,color=if (changed) cs.primary else cs.onSurfaceVariant)
+        if (tint != null) {
+            ToneMark(when (title) {
+                R.string.edit_color -> R.drawable.ic_palette
+                R.string.edit_light -> R.drawable.ic_contrast
+                R.string.rgb_points -> R.drawable.ic_tune
+                else -> R.drawable.ic_filter_b_and_w
+            },facet,36,expanded || changed)
+            Spacer(Modifier.width(10.dp))
         }
-        Glyph(R.drawable.ic_expand_more,tint=if (expanded) cs.primary else cs.onSurfaceVariant,
-            modifier=Modifier.rotate(if (expanded) 180f else 0f))
+        Column(Modifier.weight(1f)) {
+            Text(s(title),style=MaterialTheme.typography.titleMedium,color=tint?.text ?: LocalContentColor.current)
+            val hint = if (changed) cs.primary else cs.onSurfaceVariant
+            Text(detail,style=MaterialTheme.typography.bodySmall,color=if (expressive) legible(hint,background) else hint)
+        }
+        Glyph(R.drawable.ic_expand_more,tint=if (tint!=null) tint.accent
+            else if (expanded) cs.primary else cs.onSurfaceVariant,modifier=Modifier.rotate(expansionAngle(expanded)))
     }
     Reveal(expanded,content)
 }
@@ -98,6 +141,9 @@ internal fun Adjustment(title: Int, n: Int, scale: Scale, change: (Int) -> Unit)
     val stops = remember(title,accent) {
         val gray = Color(0xff939393)
         when (title) {
+            R.string.red -> listOf(Color.Black,Color(0xFFFF5252),Color.White)
+            R.string.green -> listOf(Color.Black,Color(0xFF00E676),Color.White)
+            R.string.blue -> listOf(Color.Black,Color(0xFF448AFF),Color.White)
             R.string.color_temp -> listOf(Color(0xff619bff),Color.White,Color(0xffffb05b))
             R.string.color_tint -> listOf(Color(0xff44d988),Color.White,Color(0xffff73db))
             R.string.color_hue -> listOf(3,4,5,0,1,2,3).map { rgb(Hsl.spectrum[it]) }

@@ -26,9 +26,9 @@ import app.spectra.R
 import app.spectra.domain.previewFactor
 import kotlinx.coroutines.*
 
-private val names = listOf(R.string.landscape, R.string.nature, R.string.portrait, R.string.city,
+internal val names = listOf(R.string.landscape, R.string.nature, R.string.portrait, R.string.city,
     R.string.night, R.string.spectrum, R.string.grayscale)
-private val pictures = listOf(R.drawable.photo_landscape, R.drawable.photo_nature, R.drawable.photo_portrait,
+internal val pictures = listOf(R.drawable.photo_landscape, R.drawable.photo_nature, R.drawable.photo_portrait,
     R.drawable.photo_city, R.drawable.photo_night)
 
 @Composable
@@ -132,9 +132,9 @@ fun Preview(selected: Int, global: Int?, modifier: Modifier = Modifier,
                     Glyph(R.drawable.ic_expand_more, modifier = Modifier.size(16.dp))
                 }
             }
-            DropdownMenu(menu, { menu = false }) {
+            SpectraMenu(menu, { menu = false }) {
                 names.forEachIndexed { i, label ->
-                    DropdownMenuItem(text = { Text(s(label)) },
+                    SpectraItem(text = { Text(s(label)) },chosen=i==image,icon=R.drawable.ic_photo_library,
                         onClick = { menu = false; pick(i) },
                         trailingIcon = if (i == image) ({ Glyph(R.drawable.ic_check, tint = cs.primary) }) else null)
                 }
