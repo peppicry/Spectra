@@ -1,5 +1,15 @@
 # Spectra test results
 
+## 0.5.2
+
+Build 12 passed 128 [unit tests](../app/src/test/java/app/spectra) and 43 [Android tests](../app/src/androidTest/java/app/spectra). The Android 16 emulator timed out during startup and one profile test. Both passed on rerun with the original timeouts. Lint reported 27 warnings, one suggestion and no errors.
+
+On a phone, we installed the signed APK over 0.5.1. The accessibility service stayed enabled. **Reconnect** worked through Shizuku with System access (UID 1000). **Check compatibility** confirmed the original reading. Opening the filter grid left the display matrix unchanged.
+
+We tested force stops on the emulator with Shizuku running as Shell (UID 2000). After enabling recovery, we force-stopped Spectra twice. Both times, Android removed the service and bound it again when we opened Spectra. After we disabled the service ourselves, it stayed off on the next launch.
+
+The [session test](../app/src/androidTest/java/app/spectra/SessionTest.kt) simulates a server replacement while the original Binder still responds. The [filter tests](../app/src/androidTest/java/app/spectra/ExpressivePolishTest.kt) cover all six choices, large text, narrow and wide layouts, and opening the panel with live preview on.
+
 ## 0.5.1
 
 Build 11 passed 118 [unit tests](../app/src/test/java/app/spectra) and 39 [Android tests](../app/src/androidTest/java/app/spectra). The Android 16 emulator restarted during the first run and later closed during a test. We reran the interrupted batches and counted each passing test once. Lint reported 27 warnings, one suggestion and no errors.

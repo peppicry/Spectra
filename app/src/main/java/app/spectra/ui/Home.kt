@@ -39,6 +39,8 @@ internal val Problem.label get() = when (this) {
     Problem.NO_COMPOSITOR -> R.string.no_compositor
     Problem.NO_SU -> R.string.no_su
     Problem.LOST -> R.string.lost
+    Problem.SESSION_EXPIRED -> R.string.session_expired
+    Problem.SESSION_TIMEOUT -> R.string.session_timeout
     Problem.DENIED -> R.string.denied
     Problem.MISMATCH -> R.string.mismatch
     Problem.FILTER -> R.string.filter

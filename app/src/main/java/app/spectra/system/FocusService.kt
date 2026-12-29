@@ -133,6 +133,8 @@ class FocusService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         app.timetable.focus = null
         connected.value = false
+        // A manual switch-off revokes our local opt-in. A force stop terminates the process.
+        app.accessibilityRecovery.configure(false)
         observing?.cancel()
         settling?.cancel()
         listen(false)

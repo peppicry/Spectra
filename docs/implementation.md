@@ -16,6 +16,8 @@ The controls become available as soon as Spectra gets a valid reading. If a chec
 
 ### Diagnostics
 
+A Shizuku server can still respond while its client registration has expired. On reconnect, Spectra [checks the live session](../app/src/main/java/app/spectra/system/ShizukuSession.kt) and tries to register once if the server has lost the client. A new server handle replaces the old one even if both respond. Spectra checks permission and the effective UID again before using the connection.
+
 **Access method** shows the method you picked and the identity that actually connected. For example, **Automatic** can connect through **System** with UID 1000. **Check compatibility** and **Diagnostics** read the same connection. Opening or refreshing Diagnostics never sends a test adjustment, captures a new starting value or restores a pending color trial.
 
 The [controller](../app/src/main/java/app/spectra/system/DisplayController.kt) tracks saturation changes separately from color filters. A successful read or a confirmed contrast adjustment leaves **Global adjustment** untested. Returning to the previous saturation has its own check. A missing reading appears as a dash even if Spectra still knows the last confirmed value.
@@ -69,6 +71,10 @@ When Android is already applying saturation, the preview uses the ratio between 
 ## App profiles
 
 The optional [accessibility service](../app/src/main/java/app/spectra/system/FocusService.kt) uses the package and class from window change events. Window content retrieval is [disabled](../app/src/main/res/xml/focus.xml). There’s no polling loop.
+
+[Automatic recovery](../app/src/main/java/app/spectra/system/AccessibilityRecovery.kt) is a separate choice stored on this device. You can enable it only while automation and the accessibility service are active. Turning off automation or disconnecting the accessibility service clears that choice. Backups cannot turn it on.
+
+On the first foreground launch after [a reported force stop](https://developer.android.com/reference/android/app/ApplicationStartInfo#wasForceStopped()), Spectra waits briefly for an authorized Shizuku connection. It checks the current Android user's enabled services twice and skips the write if the list changed or could not be parsed. It adds only its own entry and checks that the service actually connects. If recovery fails, open **Apps** and follow the link to Accessibility.
 
 When focus changes, Spectra waits for the configured focus delay. Another event during that delay replaces the pending choice. The last eligible app takes precedence, even when several windows are visible. A profile changes the entire display.
 

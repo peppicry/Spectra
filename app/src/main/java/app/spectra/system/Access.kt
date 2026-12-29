@@ -2,6 +2,8 @@ package app.spectra.system
 
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
+import android.provider.Settings
+import app.spectra.BuildConfig
 import app.spectra.domain.*
 import kotlinx.coroutines.*
 import moe.shizuku.server.IShizukuService
@@ -17,7 +19,7 @@ data class Connection(
     val problem: Problem = Problem.NONE, val read: Reading = Reading(),
     val write: Write = Write.UNKNOWN, val busy: Boolean = false, val canRequest: Boolean = false,
     val colors: ColorStatus = ColorStatus(), val recoveryPending: Boolean = false,
-    val readAttempt: Int = 0
+    val readAttempt: Int = 0, val sessionRenewed: Boolean = false
 ) {
     val local get() = method == Access.DEMO
     val usable get() = !busy && (local || online && !recoveryPending && read.value != null &&
@@ -160,6 +162,29 @@ private suspend fun IShizukuService.remote(args: Array<String>, matrix: Boolean)
     }
 }
 
+/** Only the current Android user, the live authorized session and our own service. */
+internal class FocusServiceSettings(user: Int, private val uid: Int) {
+    private val binder = requireNotNull(Shizuku.getBinder())
+    private val server = IShizukuService.Stub.asInterface(binder)
+    private val command = arrayOf("/system/bin/settings", "--user", user.toString())
+    private val setting = arrayOf("secure", Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+    private suspend fun checked(): IShizukuService = boundedIo {
+        check(binder === Shizuku.getBinder() && binder.pingBinder())
+        check(server.checkSelfPermission() && server.uid == uid && binder === Shizuku.getBinder())
+        server
+    }
+    suspend fun read(): String {
+        val output = checked().remote(command + "get" + setting, false)
+        // Never mistake missing or truncated command output for an empty service list.
+        check(output.endsWith('\n') && output.length <= 8192)
+        return output.removeSuffix("\n")
+    }
+    suspend fun write(value: String) {
+        require(value.substringAfterLast(':') == "${BuildConfig.APPLICATION_ID}/${FocusService::class.java.name}")
+        check(checked().remote(command + "put" + setting + value, false).isBlank())
+    }
+}
+
 internal fun compositorIssue(result: String?): Problem? = when {
     result?.contains("SurfaceFlinger: found") == true -> null
     result?.contains("SurfaceFlinger: not found") == true -> Problem.NO_COMPOSITOR
@@ -189,12 +214,19 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
         }
     }
     override suspend fun probe(): Connection {
-        val initial = Connection(if (systemOnly) Access.SYSTEM else Access.SHIZUKU)
-        val server = boundedIo {
-            Shizuku.getBinder()?.takeIf { it.pingBinder() }?.let { IShizukuService.Stub.asInterface(it) }
-        } ?: return initial.copy(problem = Problem.NO_SERVICE)
-        val c = boundedIo { identify(server) }
+        val result = try {
+            boundedIo {
+                openSession(systemOnly,
+                    current = { Shizuku.getBinder()?.takeIf { it.pingBinder() } },
+                    identify = { identify(IShizukuService.Stub.asInterface(it)) },
+                    attach = { ShizukuSession.reattach(IShizukuService.Stub.asInterface(it)) })
+            }
+        } catch (_: IOException) {
+            return Connection(if (systemOnly) Access.SYSTEM else Access.SHIZUKU, problem = Problem.SESSION_TIMEOUT)
+        }
+        val c = result.connection
         if (c.problem != Problem.NONE) return c
+        val server = IShizukuService.Stub.asInterface(requireNotNull(result.server))
         session = server
         identity = c.uid
         val raw = safely { service() }
@@ -246,8 +278,9 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
             try {
                 data.writeInterfaceToken(TOKEN)
                 data.payload()
-                check(Shizuku.getBinder() === server.asBinder())
-                check(ShizukuBinderWrapper(raw).transact(code, data, reply, 0))
+                ShizukuSession.withCurrent(server) {
+                    check(ShizukuBinderWrapper(raw).transact(code, data, reply, 0))
+                }
                 if (reply.dataAvail() >= 4) reply.readException()
             } finally { reply.recycle(); data.recycle() }
         }

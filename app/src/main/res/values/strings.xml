@@ -46,6 +46,10 @@
     <string name="no_compositor">SurfaceFlinger unavailable</string>
     <string name="no_su">Root access denied or unavailable</string>
     <string name="lost">Connection lost. Reconnect to continue.</string>
+    <string name="session_expired">Shizuku session expired. Check the service in Shizuku and reconnect.</string>
+    <string name="reconnected">Reconnected</string>
+    <string name="session_timeout">Shizuku took too long to respond. Try reconnecting.</string>
+    <string name="session_renewed">Shizuku session restored</string>
     <string name="denied">Operation failed. Check access and reconnect.</string>
     <string name="mismatch">The display did not confirm the requested value.</string>
     <string name="filter">Another display or filter may affect the reading.</string>
@@ -121,8 +125,12 @@
     <string name="automation">App automation</string>
     <string name="automation_description">Spectra uses window changes to identify the focused app and apply its profile to the whole display. It does not read screen content or store app history.</string>
     <string name="accessibility">Open accessibility settings</string>
-    <string name="service_required">Enable Spectra in Accessibility.</string>
+    <string name="service_required">Automation paused. Enable Spectra in Accessibility.</string>
     <string name="service_ready">Window events enabled</string>
+    <string name="restore_accessibility">Automatically re-enable accessibility</string>
+    <string name="restore_accessibility_hint">When reopened after a force stop, Spectra tries to restore the service through Shizuku.</string>
+    <string name="stop_info_missing">Android cannot report whether Spectra was force-stopped.</string>
+    <string name="service_restored">Accessibility restored</string>
     <string name="global_warning">The focused app sets the colors for all windows.</string>
     <string name="read_required">Requires privileged display access.</string>
     <string name="search">App name or package</string>

@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,6 +23,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.spectra.data.Records
 import app.spectra.domain.*
+import app.spectra.lab.MoreColors
 import app.spectra.lab.ScreenColorEditor
 import app.spectra.system.ColorStatus
 import app.spectra.system.Connection
@@ -161,6 +164,109 @@ class ExpressivePolishTest {
             rule.onNodeWithText(it).assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
         }
         bounds.forEachIndexed { index, a -> bounds.drop(index+1).forEach { b -> assertFalse(a.overlaps(b)) } }
+    }
+
+    @Test fun effectChoicesStayInPlaceAndKeepOtherEdits() {
+        val start = ColorEdits(warmth=20,black=-15,effect=Effect.SEPIA,amount=38)
+        val edits = mutableStateOf(start)
+        val writes = mutableListOf<ColorEdits>()
+        show {
+            Sample("pt-BR",390,1f,modern.copy(theme=Theme.AMOLED,accent=0xFF5700)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    MoreColors(edits.value) { edits.value=it; writes+=it }
+                }
+            }
+        }
+        rule.onNodeWithText("Filtros").performClick()
+        val labels = listOf("Nenhum","Escala de cinza","Sépia","Cinema","Filme fosco","Negativo")
+        fun option(text: String) = rule.onNode(hasText(text) and isSelectable())
+        val bounds = labels.map { option(it).assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot }
+        assertEquals(2,bounds.map { it.left }.distinct().size)
+        assertEquals(3,bounds.map { it.top }.distinct().size)
+        capture("effects-pt")
+        option("Sépia").assertIsSelected().performClick()
+        assertEquals(start,edits.value)
+        assertTrue(writes.isEmpty())
+        labels.forEachIndexed { index, text ->
+            val effect = Effect.entries[index]
+            option(text).performClick().assertIsSelected()
+            rule.onAllNodes(isSelected()).assertCountEquals(1)
+            assertEquals(start.copy(effect=effect,amount=100),edits.value)
+            assertEquals(bounds[index],option(text).fetchSemanticsNode().boundsInRoot)
+            rule.onNode(hasText(text) and hasAnyAncestor(isSelectable()),true).layout()
+            val amount = rule.onNodeWithText("Intensidade")
+            if (edits.value.blendable) amount.assertIsDisplayed() else amount.assertDoesNotExist()
+            if (index == 0) capture("effects-pt-none")
+        }
+        rule.onNodeWithText("Filtros").performClick()
+        rule.onAllNodes(isSelectable()).assertCountEquals(0)
+        rule.onNodeWithText("Filtros").performClick()
+        option("Negativo").assertIsSelected()
+        assertEquals(6,writes.size)
+    }
+
+    @Test fun effectsFitLargeTypeWideLayoutsAndClassicMode() {
+        val width = mutableIntStateOf(320)
+        val classic = mutableStateOf(false)
+        val edits = mutableStateOf(ColorEdits())
+        show {
+            val small = width.intValue == 320
+            Sample(if (small) "de" else "en",width.intValue,if (small) 1.55f else 1f,
+                modern.copy(theme=if (small) Theme.LIGHT else Theme.DARK,
+                    dynamic=!small,expressiveDesign=!classic.value)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    MoreColors(edits.value) { edits.value=it }
+                }
+            }
+        }
+        rule.onNodeWithText("Filter").performClick()
+        val options = rule.onAllNodes(isSelectable())
+        options.assertCountEquals(6)
+        listOf("Kein Filter","Graustufen","Sepia","Kino","Mattfilm","Negativ").forEach { label ->
+            rule.onNode(hasText(label) and isSelectable()).performScrollTo().assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp)
+            rule.onNode(hasText(label) and hasAnyAncestor(isSelectable()),true).layout()
+        }
+        capture("effects-de-large")
+        rule.runOnIdle { width.intValue=720 }
+        rule.onNode(hasText("Grayscale") and isSelectable()).performClick().assertIsSelected()
+        rule.onNodeWithText("Intensity").assertIsDisplayed()
+        assertEquals(3,options.fetchSemanticsNodes().map { it.boundsInRoot.left }.distinct().size)
+        capture("effects-en-wide")
+        rule.runOnIdle { classic.value=true }
+        rule.onNodeWithText("Cinema").performClick()
+        assertEquals(Effect.CINEMA,edits.value.effect)
+        capture("effects-en-classic")
+    }
+
+    @Test fun expandingTheFilterSheetDoesNotStartALiveAdjustment() {
+        val state = MutableStateFlow(DisplayState(system))
+        val prefs = modern.copy(accent=0xFF5700,realtime=true)
+        val sent = mutableListOf<Tuning>()
+        show {
+            SpectraTheme(prefs) {
+                ScreenColorEditor(state,LabSettings(),Records(prefs=prefs),
+                    { sent+=it; Job().apply { complete() } },{ Job().apply { complete() } },{})
+            }
+        }
+        // A modal sheet has its own window and follows the actual activity locale.
+        fun label(id: Int) = rule.activity.getString(id)
+        rule.onNodeWithText(label(R.string.edit_effects)).performScrollTo().performClick()
+        rule.onNodeWithText(label(R.string.effect_negative)).performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText(label(R.string.effect_none)) and isSelected()).assertIsDisplayed()
+        rule.onNodeWithTag("liveScreenColors").assertIsOn()
+        rule.onNodeWithText(label(R.string.close)).assertIsDisplayed()
+        rule.runOnIdle { assertTrue(sent.isEmpty()) }
+        if (InstrumentationRegistry.getArguments().getString("screenshots") == "true") {
+            // ModalBottomSheet draws into a separate Android window above the activity.
+            rule.waitForIdle()
+            val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            val language = rule.activity.resources.configuration.locales[0].language
+            File(rule.activity.cacheDir,"effects-sheet-$language.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG,100,it)
+            }
+        }
     }
 
     @Test fun automationAndSearchChangeToneWithoutChangingFilters() {

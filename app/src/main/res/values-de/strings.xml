@@ -46,6 +46,10 @@
     <string name="no_compositor">SurfaceFlinger nicht verfügbar</string>
     <string name="no_su">Root-Zugriff verweigert oder nicht verfügbar</string>
     <string name="lost">Verbindung getrennt. Bitte neu verbinden.</string>
+    <string name="session_expired">Shizuku-Sitzung abgelaufen. Dienst in Shizuku prüfen und erneut verbinden.</string>
+    <string name="reconnected">Verbindung wiederhergestellt</string>
+    <string name="session_timeout">Shizuku hat nicht rechtzeitig geantwortet. Erneut verbinden.</string>
+    <string name="session_renewed">Shizuku-Sitzung wiederhergestellt</string>
     <string name="denied">Vorgang fehlgeschlagen. Zugriff prüfen und neu verbinden.</string>
     <string name="mismatch">Der angeforderte Wert wurde nicht bestätigt.</string>
     <string name="filter">Ein weiteres Display oder ein Filter kann die Messung stören.</string>
@@ -121,8 +125,12 @@
     <string name="automation">App-Automatik</string>
     <string name="automation_description">Spectra erkennt die aktive App anhand von Fensterwechseln und wendet ihr Profil auf den gesamten Bildschirm an. Bildschirminhalte werden nicht gelesen und kein Nutzungsverlauf gespeichert.</string>
     <string name="accessibility">Bedienungshilfen öffnen</string>
-    <string name="service_required">Spectra unter Bedienungshilfen aktivieren.</string>
+    <string name="service_required">Automatisierung pausiert. Spectra unter Bedienungshilfen aktivieren.</string>
     <string name="service_ready">Fensterereignisse aktiviert</string>
+    <string name="restore_accessibility">Bedienungshilfe automatisch reaktivieren</string>
+    <string name="restore_accessibility_hint">Nach einem erzwungenen Stopp versucht Spectra beim Öffnen, den Dienst über Shizuku zu reaktivieren.</string>
+    <string name="stop_info_missing">Android meldet nicht, ob Spectra zwangsweise beendet wurde.</string>
+    <string name="service_restored">Bedienungshilfe wieder aktiviert</string>
     <string name="global_warning">Die aktive App bestimmt die Farben aller Fenster.</string>
     <string name="read_required">Erfordert erweiterten Displayzugriff.</string>
     <string name="search">Name oder Paket</string>

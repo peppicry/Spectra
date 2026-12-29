@@ -2,7 +2,6 @@
 package app.spectra.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
@@ -24,7 +23,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.spectra.R
 
@@ -104,58 +102,20 @@ internal fun AppFilters(configured: Boolean, system: Boolean, select: (Boolean) 
         val stacked = pair > maxWidth
         @Composable fun choices(modifier: Modifier) {
             if (stacked) Column(modifier.selectableGroup(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                AppFilter(all,!configured,Modifier.fillMaxWidth()) { select(false) }
-                AppFilter(assigned,configured,Modifier.fillMaxWidth()) { select(true) }
+                FilterOption(all,!configured,Modifier.fillMaxWidth()) { select(false) }
+                FilterOption(assigned,configured,Modifier.fillMaxWidth()) { select(true) }
             } else Row(modifier.selectableGroup(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                AppFilter(all,!configured,Modifier.weight(first.value),start=true) { select(false) }
-                AppFilter(assigned,configured,Modifier.weight(second.value),start=false) { select(true) }
+                FilterOption(all,!configured,Modifier.weight(first.value),start=true) { select(false) }
+                FilterOption(assigned,configured,Modifier.weight(second.value),start=false) { select(true) }
             }
         }
         if (inline) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             choices(Modifier.weight(1f))
-            AppFilter(systemApps,system,Modifier.width(third),independent=true) { showSystem(!system) }
+            FilterOption(systemApps,system,Modifier.width(third),toggleIcon=R.drawable.ic_settings) { showSystem(!system) }
         } else Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             choices(Modifier.fillMaxWidth())
-            AppFilter(systemApps,system,Modifier.fillMaxWidth(),independent=true) { showSystem(!system) }
+            FilterOption(systemApps,system,Modifier.fillMaxWidth(),toggleIcon=R.drawable.ic_settings) { showSystem(!system) }
         }
-    }
-}
-
-@Composable
-private fun AppFilter(text: String, active: Boolean, modifier: Modifier, start: Boolean?=null,
-                      independent: Boolean=false, action: () -> Unit) {
-    val pulse = feedback()
-    val input = remember { MutableInteractionSource() }
-    val motion = MaterialTheme.motionScheme
-    val radius by animateDpAsState(when {
-        active -> 24.dp
-        start == null -> 16.dp
-        else -> 9.dp
-    },motion.fastSpatialSpec(),label="filter shape")
-    val shape = when (start) {
-        true -> RoundedCornerShape(24.dp,radius,radius,24.dp)
-        false -> RoundedCornerShape(radius,24.dp,24.dp,radius)
-        null -> RoundedCornerShape(radius)
-    }
-    val fill by animateColorAsState(when {
-        !active -> cs.surfaceContainerHigh
-        independent -> cs.secondaryContainer
-        else -> cs.primary
-    },motion.fastEffectsSpec(),label="filter surface")
-    val ink by animateColorAsState(when {
-        !active -> cs.onSurface
-        independent -> cs.onSecondaryContainer
-        else -> cs.onPrimary
-    },motion.fastEffectsSpec(),label="filter label")
-    val click = if (independent) Modifier.toggleable(active,input,ripple(),role=Role.Checkbox) { pulse(); action() }
-        else Modifier.selectable(active,input,ripple(),role=Role.RadioButton) { if (!active) pulse(); action() }
-    Row(modifier.heightIn(min=48.dp).pressMotion(input).clip(shape).background(fill).then(click)
-        .padding(horizontal=8.dp,vertical=8.dp),
-        horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterHorizontally),
-        verticalAlignment=Alignment.CenterVertically) {
-        if (active || independent) Glyph(if (active) R.drawable.ic_check else R.drawable.ic_settings,
-            tint=ink,modifier=Modifier.size(18.dp))
-        Text(text,style=MaterialTheme.typography.labelLarge,color=ink,textAlign=TextAlign.Center)
     }
 }
 

@@ -9,7 +9,7 @@ fun parseFactor(text: String): Int? {
 }
 
 enum class Problem { NONE, NO_SERVICE, PERMISSION, WRONG_UID, NO_COMPOSITOR, NO_SU, LOST, DENIED, MISMATCH, FILTER, UNREADABLE, EXTERNAL,
-    SHELL_RANGE, NEEDS_MATRIX, UNSAFE, REVIEW }
+    SHELL_RANGE, NEEDS_MATRIX, UNSAFE, REVIEW, SESSION_EXPIRED, SESSION_TIMEOUT }
 data class Reading(val value: Int? = null, val problem: Problem = Problem.UNREADABLE)
 enum class Write { UNKNOWN, VERIFIED, UNVERIFIED, REFUSED, LOCAL }
 

@@ -1,0 +1,1 @@
+Reconnect can restore a lost Shizuku session. In Apps, you can now let Spectra use Shizuku to restore its accessibility service when you reopen it after a force stop. Expressive groups all six filters in one panel.

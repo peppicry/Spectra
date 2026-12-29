@@ -103,6 +103,9 @@ private fun EventItem(event: DisplayEvent, clock: DateFormat) {
         EventKind.OFFLINE -> s(R.string.diage_offline)
         EventKind.DEMO -> s(R.string.diage_demo)
         EventKind.RECONNECT -> s(R.string.diage_reconnect)
+        EventKind.SESSION_RENEWED -> s(R.string.session_renewed)
+        EventKind.SESSION_EXPIRED -> s(R.string.session_expired)
+        EventKind.SESSION_TIMEOUT -> s(R.string.session_timeout)
         EventKind.REQUESTED -> s(R.string.diage_requested,factor(requireNotNull(event.value)))
         EventKind.CONFIRMED -> s(R.string.diage_confirmed,factor(requireNotNull(event.value)))
         EventKind.WRITE_FAILED -> s(R.string.diage_failed,factor(requireNotNull(event.value)))
@@ -165,7 +168,8 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
     val backend = when {
         c.method == Access.ROOT -> s(R.string.root_access)
         c.method == Access.SHIZUKU || c.method == Access.SYSTEM || c.canRequest ||
-            c.problem in listOf(Problem.NO_SERVICE,Problem.WRONG_UID,Problem.LOST) -> s(R.string.shizuku)
+            c.problem in listOf(Problem.NO_SERVICE,Problem.WRONG_UID,Problem.LOST,
+                Problem.SESSION_EXPIRED,Problem.SESSION_TIMEOUT) -> s(R.string.shizuku)
         else -> null
     }
     val panel = androidx.compose.ui.platform.LocalView.current.display

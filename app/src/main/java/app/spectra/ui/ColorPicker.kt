@@ -50,7 +50,8 @@ fun ColumnScope.ColorPicker(hsl: Hsl, change: (Hsl) -> Unit) {
 }
 
 @Composable
-internal fun ColorAxis(name: Int, unit: Scale, value: Float, brush: Brush, tint: Color, change: (Float) -> Unit) {
+internal fun ColorAxis(name: Int, unit: Scale, value: Float, brush: Brush, tint: Color,
+                       valueColor: Color = cs.primary, change: (Float) -> Unit) {
     val title = s(name)
     val span = unit.max-unit.min
     val number = unit.min + (value * span).roundToInt()
@@ -59,7 +60,7 @@ internal fun ColorAxis(name: Int, unit: Scale, value: Float, brush: Brush, tint:
     val pulse = feedback()
     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
         Text(title,Modifier.weight(1f),style = MaterialTheme.typography.titleSmall)
-        InlineValue(title,number,unit,cs.primary) {
+        InlineValue(title,number,unit,valueColor) {
             if (it != number) change((it-unit.min).toFloat() / span)
         }
     }

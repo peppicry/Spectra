@@ -9,8 +9,8 @@ android {
         applicationId = "app.spectra"
         minSdk = 24 // Minimum declared by Material 3 Ripple 1.5.0.
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.5.1"
+        versionCode = 12
+        versionName = "0.5.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }

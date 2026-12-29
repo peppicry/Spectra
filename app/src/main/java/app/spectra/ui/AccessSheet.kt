@@ -181,6 +181,7 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
     var running by remember { mutableStateOf(false) }
     var verifying by remember { mutableStateOf(false) }
     var checkedAt by remember(configured,c.method,c.uid,c.online) { mutableStateOf<Long?>(null) }
+    var reconnectedAt by remember(configured) { mutableStateOf<Long?>(null) }
     var skipped by remember { mutableStateOf(false) }
     val adjusting = display.applying || display.trialSeconds > 0
     val ready = !running && !c.busy && !display.inspecting && !adjusting
@@ -188,6 +189,7 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
         if (!ready || running) return
         pulse()
         checkedAt = null
+        reconnectedAt = null
         skipped = false
         verifying = verify
         running = true
@@ -198,6 +200,8 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
             if (verify) {
                 checkedAt = state.value.checkedAt
                 skipped = checkedAt == lastCheck
+            } else {
+                reconnectedAt = state.value.checkedAt?.takeIf { it != lastCheck }
             }
             running = false
             verifying = false
@@ -253,6 +257,8 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
                 !c.online -> s(R.string.access_read_off)
                 skipped -> s(R.string.access_wait)
                 saturation == null -> s(c.read.problem.label)
+                reconnectedAt != null && reconnectedAt == display.checkedAt ->
+                    s(if (c.sessionRenewed) R.string.session_renewed else R.string.reconnected)
                 checkedAt == null || checkedAt != display.checkedAt -> s(R.string.access_read_only)
                 else -> s(R.string.access_read_ok,factor(saturation))
             },Modifier.fillMaxWidth().testTag("compatibilityResult"),style=MaterialTheme.typography.bodySmall,

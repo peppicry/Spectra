@@ -47,14 +47,25 @@ private fun loadApps(ctx: Context): List<Installed> {
 fun AutomationPanel(model: MainModel, prefs: Preferences) {
     val ctx = LocalContext.current
     val enabled by FocusService.connected.collectAsStateWithLifecycle()
+    val recovery = model.app.accessibilityRecovery
+    val restore by recovery.enabled.collectAsStateWithLifecycle()
     val display by model.display.collectAsStateWithLifecycle()
     val ready = display.connection.online && display.identified != null &&
         display.connection.write != Write.REFUSED
-    val note = if (prefs.automation && ready) s(if (enabled) R.string.service_ready else R.string.service_required) else null
+    // The preference survives a force stop. Android can disable the actual service independently.
+    val note = when {
+        !prefs.automation -> null
+        !enabled -> s(R.string.service_required)
+        ready -> s(R.string.service_ready)
+        else -> null
+    }
     val change: (Boolean) -> Unit = { on -> model.save { it.copy(automation = on) } }
     val details: @Composable (Color, Color) -> Unit = { hint, error ->
+        Toggle(R.string.restore_accessibility, restore,
+            s(if (recovery.canDetectStop) R.string.restore_accessibility_hint else R.string.stop_info_missing),
+            enabled = restore || (enabled && recovery.canDetectStop), change = recovery::configure)
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!enabled && ready) {
+            if (!enabled) {
                 Text(s(R.string.automation_description),style = MaterialTheme.typography.bodyMedium)
                 FilledTonalButton({
                     runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }

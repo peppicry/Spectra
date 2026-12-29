@@ -3,7 +3,7 @@ package app.spectra.system
 import app.spectra.domain.*
 
 enum class EventKind { CONNECTED, LOST, DEMO, OFFLINE, RECONNECT, REQUESTED, CONFIRMED, WRITE_FAILED, READ_FAILED,
-    READ_RETRY, READ_RECOVERED, AUTOMATION }
+    READ_RETRY, READ_RECOVERED, AUTOMATION, SESSION_RENEWED, SESSION_EXPIRED, SESSION_TIMEOUT }
 data class DisplayEvent(val time: Long, val kind: EventKind, val value: Int? = null)
 
 enum class LinkState { ONLINE, CHECKING, LIMITED, OFFLINE, FAILED, DEMO }
@@ -71,7 +71,8 @@ fun Connection.availability(option: Access): Check {
             else -> Check.UNAVAILABLE
         }
         Access.SYSTEM, Access.SHIZUKU -> when {
-            problem in listOf(Problem.PERMISSION,Problem.NO_SERVICE,Problem.LOST) -> Check.UNAVAILABLE
+            problem in listOf(Problem.PERMISSION,Problem.NO_SERVICE,Problem.LOST,
+                Problem.SESSION_EXPIRED,Problem.SESSION_TIMEOUT) -> Check.UNAVAILABLE
             !shizuku -> Check.UNTESTED
             option == Access.SYSTEM && uid != null && uid != 1000 -> Check.INCOMPATIBLE
             online -> Check.AVAILABLE

@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -11,7 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import app.spectra.R
 import app.spectra.domain.*
@@ -70,17 +73,61 @@ internal fun MoreColors(e: ColorEdits, change: (ColorEdits) -> Unit) {
         ResetSection(e.hasEndpoints) { change(e.copy(shadows=List(3){0},highlights=List(3){0})) }
     }
     Group(R.string.edit_effects, s(e.effect.label),e.effect != Effect.NONE,open == 3,{expand(3)}) {
+        EffectPicker(e.effect) { effect ->
+            if (effect != e.effect) change(e.copy(effect=effect,amount=100))
+        }
+        if (e.blendable || e.effect == Effect.NEGATIVE && e.amount != 100) Adjustment(R.string.effect_amount,e.amount,Scale.RELATIVE) {
+            change(e.copy(amount=it))
+        }
+    }
+}
+
+@Composable
+private fun EffectPicker(current: Effect, choose: (Effect) -> Unit) {
+    if (!expressive) {
+        val pulse = feedback()
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Effect.entries.forEach { effect ->
-                val selected = e.effect == effect
-                FilterChip(selected,{ if (!selected) { pulse();change(e.copy(effect=effect,amount=100)) } },
+                val selected = current == effect
+                FilterChip(selected,{ if (!selected) { pulse(); choose(effect) } },
                     label = { Text(s(effect.label)) }, leadingIcon = if (selected) ({
                         Glyph(R.drawable.ic_check,modifier=Modifier.size(18.dp))
                     }) else null)
             }
         }
-        if (e.blendable || e.effect == Effect.NEGATIVE && e.amount != 100) Adjustment(R.string.effect_amount,e.amount,Scale.RELATIVE) {
-            change(e.copy(amount=it))
+        return
+    }
+
+    val tint = tones(Facet.DIAGNOSTICS)
+    val fill = lerp(tint.surface,tint.text,.105f)
+    val text = legible(tint.text,fill)
+    val labels = Effect.entries.map { s(it.label) }
+    val type = MaterialTheme.typography.labelLarge
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // Include the check in every measurement. Changing filters must not move a neighbour.
+    val minimum = remember(labels,type,measure,density) {
+        val pixels = labels.maxOf { measure.measure(it,type,softWrap=false).size.width }
+        with(density) { (pixels.toDp() + 40.dp).coerceAtLeast(132.dp) }
+    }
+    val gap = 8.dp
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = when {
+            maxWidth >= minimum * 3 + gap * 2 -> 3
+            maxWidth >= minimum * 2 + gap -> 2
+            else -> 1
+        }
+        Column(Modifier.selectableGroup(),verticalArrangement=Arrangement.spacedBy(gap)) {
+            for (start in Effect.entries.indices step columns) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)) {
+                    repeat(columns) { offset ->
+                        val effect = Effect.entries.getOrNull(start + offset)
+                        if (effect == null) Spacer(Modifier.weight(1f))
+                        else FilterOption(labels[effect.ordinal],effect == current,Modifier.weight(1f),
+                            idleFill=fill,idleContent=text) { choose(effect) }
+                    }
+                }
+            }
         }
     }
 }
@@ -98,30 +145,44 @@ private fun Group(title: Int, detail: String, changed: Boolean, expanded: Boolea
     val tint = if (expressive) tones(facet) else null
     val background = if (tint == null) cs.surfaceContainerHigh else if (expanded) tint.surface
         else lerp(cs.surfaceContainer,tint.surface,.64f)
-    val group = if (expressive) Modifier.clip(MaterialTheme.shapes.large).background(background) else Modifier
-    Row(Modifier.fillMaxWidth().then(if (expressive) Modifier.padding(vertical=3.dp) else Modifier)
-        .then(group).heightIn(min=64.dp).clickable(role=Role.Button,onClick=toggle)
-        .padding(horizontal=if (expressive) 14.dp else 0.dp)
-        .semantics { stateDescription=state }.padding(vertical=8.dp),
-        verticalAlignment=Alignment.CenterVertically) {
-        if (tint != null) {
-            ToneMark(when (title) {
-                R.string.edit_color -> R.drawable.ic_palette
-                R.string.edit_light -> R.drawable.ic_contrast
-                R.string.rgb_points -> R.drawable.ic_tune
-                else -> R.drawable.ic_filter_b_and_w
-            },facet,36,expanded || changed)
-            Spacer(Modifier.width(10.dp))
+    val surface = if (tint != null) Modifier.padding(vertical=3.dp)
+        .clip(MaterialTheme.shapes.large).background(background) else Modifier
+    @Composable fun Header(modifier: Modifier = Modifier) {
+        Row(Modifier.fillMaxWidth().then(modifier).heightIn(min=64.dp).clickable(role=Role.Button,onClick=toggle)
+            .padding(horizontal=if (expressive) 14.dp else 0.dp)
+            .semantics { stateDescription=state }.padding(vertical=8.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            if (tint != null) {
+                ToneMark(when (title) {
+                    R.string.edit_color -> R.drawable.ic_palette
+                    R.string.edit_light -> R.drawable.ic_contrast
+                    R.string.rgb_points -> R.drawable.ic_tune
+                    else -> R.drawable.ic_filter_b_and_w
+                },facet,36,expanded || changed)
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(s(title),style=MaterialTheme.typography.titleMedium,color=tint?.text ?: LocalContentColor.current)
+                val hint = if (changed) cs.primary else cs.onSurfaceVariant
+                Text(detail,style=detailStyle,color=if (expressive) legible(hint,background) else hint)
+            }
+            Glyph(R.drawable.ic_expand_more,tint=if (tint!=null) tint.accent
+                else if (expanded) cs.primary else cs.onSurfaceVariant,modifier=Modifier.rotate(expansionAngle(expanded)))
         }
-        Column(Modifier.weight(1f)) {
-            Text(s(title),style=MaterialTheme.typography.titleMedium,color=tint?.text ?: LocalContentColor.current)
-            val hint = if (changed) cs.primary else cs.onSurfaceVariant
-            Text(detail,style=detailStyle,color=if (expressive) legible(hint,background) else hint)
-        }
-        Glyph(R.drawable.ic_expand_more,tint=if (tint!=null) tint.accent
-            else if (expanded) cs.primary else cs.onSurfaceVariant,modifier=Modifier.rotate(expansionAngle(expanded)))
     }
-    Reveal(expanded,content)
+
+    if (tint != null && title == R.string.edit_effects) {
+        Column(Modifier.fillMaxWidth().then(surface)) {
+            Header()
+            Reveal(expanded) {
+                Column(Modifier.padding(start=12.dp,end=12.dp,bottom=12.dp),
+                    verticalArrangement=Arrangement.spacedBy(4.dp),content=content)
+            }
+        }
+    } else {
+        Header(surface)
+        Reveal(expanded,content)
+    }
 }
 
 @Composable
@@ -159,7 +220,9 @@ internal fun Adjustment(title: Int, n: Int, scale: Scale, change: (Int) -> Unit)
     val point = position*(stops.size-1)
     val index = point.toInt().coerceIn(0,stops.lastIndex-1)
     val knob = lerp(stops[index],stops[index+1],point-index)
-    ColorAxis(title,scale,position,brush,knob) { fraction ->
+    val valueColor = if (expressive && title == R.string.effect_amount)
+        legible(accent,tones(Facet.DIAGNOSTICS).surface) else accent
+    ColorAxis(title,scale,position,brush,knob,valueColor) { fraction ->
         val v = (fraction*span).roundToInt()+scale.min
         if (v != n) change(v)
     }

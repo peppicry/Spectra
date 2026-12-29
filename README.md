@@ -4,7 +4,7 @@
 
 Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.5.1](https://github.com/peppicry/Spectra/releases/download/v0.5.1/Spectra-0.5.1-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.5.1) · [Test results](docs/testing.md#051)
+**[Download Spectra 0.5.2](https://github.com/peppicry/Spectra/releases/download/v0.5.2/Spectra-0.5.2-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.5.2) · [Test results](docs/testing.md#052)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -23,6 +23,8 @@ The slider runs from **0.00** (grayscale) to **2.00**, in steps of 0.01. **1.00*
 1. Start Shizuku with **System permissions (UID 1000)**.
 2. Open Spectra and tap the connection indicator on the Home screen. Tap **Allow Shizuku** and approve the request if prompted.
 3. Check that the panel shows **System** and **UID 1000**. You can leave **Selected method** set to **Automatic**.
+
+If Spectra loses its connection after a Shizuku update, tap **Reconnect**. Spectra checks its session with the running service. If Shizuku needs your approval again, tap **Allow Shizuku**.
 
 **UID 2000** means Shizuku is using the ADB shell. The slider follows the available range. For example, with a base of 1.20, 95% gives about 1.14. Choose **Restore → Base value** to remove the reduction. To raise saturation above the base, select **System (UID 1000)** for `app.spectra` in Shizuku if available, then reopen Spectra.
 
@@ -72,6 +74,7 @@ When Shizuku runs as the ADB shell, look for **Home → Android filters**. Depen
 - Select **Include screen colors** to save your color adjustments and filter with a profile. Existing saturation profiles leave your other display settings alone. Test imported colors in **Screen colors → Load profile colors** before using them automatically.
 - In **Apps**, tap an app. If Android offers **Only this app** for your connection, you can reduce saturation for that app’s windows without the accessibility service. Set it to 100% and tap **Apply** to clear the adjustment. Some devices expose this filter to the ADB shell while keeping it unavailable to System.
 - In **Apps**, assign a profile to an app. To switch automatically, turn on **Enable automation** and allow Spectra’s accessibility service. In split screen, the focused app’s profile affects both windows.
+- Android can disable the accessibility service when you force stop Spectra. With the service running, turn on **Automatically re-enable accessibility** in **Apps**. When Android reports a force stop, Spectra tries to restore its service the next time you open it. This option is off by default and requires an authorized Shizuku connection. If you use **Root** or **Demo mode**, you can still enable the service manually.
 - In **Settings**, choose what happens when you leave an app or lock the screen. You can also export profiles and settings to separate JSON files.
 - **Scheduled profiles** switches profiles daily at approximate local times. A manual adjustment takes priority until the next time slot. An app with an assigned profile takes priority over the schedule.
 - **Pause Spectra** in Quick Settings suspends global adjustments and automation. Spectra only reverts a change it can verify as its own. If the screen changes while paused, resuming keeps those changes. The original tile still cycles through favorites.

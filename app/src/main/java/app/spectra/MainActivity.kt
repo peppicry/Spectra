@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.core.os.LocaleListCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -43,6 +44,10 @@ class MainActivity : AppCompatActivity() {
                 if (records.ready) {
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                         model.app.launchIO { model.app.start(true) }
+                    }
+                    LifecycleResumeEffect(model) {
+                        val recovery = model.app.launchIO { model.app.accessibilityRecovery.onForeground() }
+                        onPauseOrDispose { recovery.cancel() }
                     }
                     LaunchedEffect(records.prefs.language) {
                         val locales = LocaleListCompat.forLanguageTags(records.prefs.language)

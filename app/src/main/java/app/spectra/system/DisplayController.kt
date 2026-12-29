@@ -206,7 +206,16 @@ class DisplayController(
     }
 
     suspend fun connect(mode: Access, tryRoot: Boolean = false, recoveryOnly: Boolean = false,
-                        bootPending: (() -> Boolean)? = null) = lock.withLock {
+                        serviceEvent: Boolean = false, bootPending: (() -> Boolean)? = null) = lock.withLock {
+        // A duplicate provider callback must not cancel an in-progress display test.
+        if (serviceEvent) {
+            val current = state.value
+            if (current.trialSeconds > 0) return@withLock
+            // Startup, a manual retry and the provider can observe the same new session.
+            if (current.connection.online && current.connection.usable && journal?.hasPending != true &&
+                current.connection.method in listOf(Access.SYSTEM, Access.SHIZUKU) &&
+                safely { transport.accessIssue() == null } == true) return@withLock
+        }
         if (bootPending != null && (bootClosed.value || !bootPending())) return@withLock
         if (recoveryOnly && (state.value.trialSeconds > 0 || journal?.hasPending != true)) return@withLock
         if (state.value.checkedAt != null) record(EventKind.RECONNECT)
@@ -278,7 +287,10 @@ class DisplayController(
                     previousRestore = if (same && found.online) old.previousRestore else Write.UNKNOWN)
             }
             record(when {
+                found.online && found.sessionRenewed -> EventKind.SESSION_RENEWED
                 found.online -> EventKind.CONNECTED
+                found.problem == Problem.SESSION_EXPIRED -> EventKind.SESSION_EXPIRED
+                found.problem == Problem.SESSION_TIMEOUT -> EventKind.SESSION_TIMEOUT
                 found.local && found.problem == Problem.NONE -> EventKind.DEMO
                 else -> EventKind.OFFLINE
             })

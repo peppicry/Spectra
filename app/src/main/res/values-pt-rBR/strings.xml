@@ -46,6 +46,10 @@
     <string name="no_compositor">SurfaceFlinger indisponível</string>
     <string name="no_su">Root negado ou indisponível</string>
     <string name="lost">Conexão perdida. Reconecte para continuar.</string>
+    <string name="session_expired">A sessão do Shizuku expirou. Confira o serviço no Shizuku e reconecte.</string>
+    <string name="reconnected">Conexão restabelecida</string>
+    <string name="session_timeout">O Shizuku demorou para responder. Tente reconectar.</string>
+    <string name="session_renewed">Sessão do Shizuku restabelecida</string>
     <string name="denied">Falha na operação. Verifique o acesso e reconecte.</string>
     <string name="mismatch">A tela não confirmou o valor solicitado.</string>
     <string name="filter">Outra tela ou filtro pode interferir na leitura.</string>
@@ -121,8 +125,12 @@
     <string name="automation">Automação por aplicativo</string>
     <string name="automation_description">O Spectra usa mudanças de janela para identificar o aplicativo em foco e aplicar o perfil na tela inteira. Não lê o conteúdo da tela nem guarda o histórico de uso.</string>
     <string name="accessibility">Abrir configurações de acessibilidade</string>
-    <string name="service_required">Ative o Spectra em Acessibilidade.</string>
+    <string name="service_required">Automação pausada. Ative o Spectra em Acessibilidade.</string>
     <string name="service_ready">Eventos de janela ativados</string>
+    <string name="restore_accessibility">Reativar acessibilidade automaticamente</string>
+    <string name="restore_accessibility_hint">Ao reabrir após uma parada forçada, o Spectra tenta reativar o serviço pelo Shizuku.</string>
+    <string name="stop_info_missing">O Android não informa se houve uma parada forçada.</string>
+    <string name="service_restored">Acessibilidade reativada</string>
     <string name="global_warning">O app em foco controla as cores de todas as janelas.</string>
     <string name="read_required">Requer acesso elevado à tela.</string>
     <string name="search">Nome ou pacote</string>

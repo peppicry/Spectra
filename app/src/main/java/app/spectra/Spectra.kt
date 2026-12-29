@@ -15,6 +15,7 @@ class Spectra : Application() {
     val repo by lazy { Repository(this, scope) }
     val journal by lazy { ScreenJournal(this) }
     val timetable by lazy { Timetable(this) }
+    internal val accessibilityRecovery by lazy { AccessibilityRecovery(this) }
     val updates by lazy { app.spectra.updates.UpdateController(this) }
     val controller by lazy {
         DisplayController(scope, { value ->
@@ -41,19 +42,19 @@ class Spectra : Application() {
         timetable.observe()
         updates.start()
         Shizuku.addBinderDeadListener {
-            if (controller.state.value.connection.method in listOf(Access.SYSTEM, Access.SHIZUKU)) controller.disconnect()
+            // A replacement may have arrived before this main-thread notification.
+            if (Shizuku.getBinder() == null &&
+                controller.state.value.connection.method in listOf(Access.SYSTEM, Access.SHIZUKU)) controller.disconnect()
         }
-        Shizuku.addBinderReceivedListener { refreshShizuku() }
-        Shizuku.addRequestPermissionResultListener { _, _ -> refreshShizuku() }
-    }
-
-    private fun refreshShizuku() {
-        launchIO {
-            if (!started && !journal.hasPending) return@launchIO
+        ShizukuSession.observe(scope) {
+            if (!started && !journal.hasPending) return@observe
+            controller.state.first { it.trialSeconds == 0 && !it.applying }
             val mode = repo.ready().prefs.access
             if (mode in listOf(Access.AUTO, Access.SHIZUKU, Access.SYSTEM))
-                controller.connect(mode,recoveryOnly = !started)
+                controller.connect(mode, recoveryOnly = !started, serviceEvent = true)
         }
+        Shizuku.addBinderReceivedListener { ShizukuSession.changed() }
+        Shizuku.addRequestPermissionResultListener { _, _ -> ShizukuSession.changed() }
     }
 
     suspend fun recoverDisplay() {
@@ -106,6 +107,7 @@ class MainModel(application: Application) : AndroidViewModel(application) {
         val before = app.repo.ready().prefs
         app.repo.preferences(edit)
         val p = edit(before)
+        if (before.automation && !p.automation) app.accessibilityRecovery.configure(false)
         if (before.realtime && !p.realtime) app.controller.stopRealtime()
         if (p.access != before.access) app.controller.connect(p.access, p.access == Access.AUTO)
     }
