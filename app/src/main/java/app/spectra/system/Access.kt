@@ -162,26 +162,40 @@ private suspend fun IShizukuService.remote(args: Array<String>, matrix: Boolean)
     }
 }
 
+private fun shizukuSettings(uid: Int): suspend (Array<String>) -> String {
+    val binder = requireNotNull(Shizuku.getBinder())
+    val server = IShizukuService.Stub.asInterface(binder)
+    return { args ->
+        boundedIo {
+            check(binder === Shizuku.getBinder() && binder.pingBinder())
+            check(server.checkSelfPermission() && server.uid == uid && binder === Shizuku.getBinder())
+        }
+        server.remote(args, false)
+    }
+}
+
 /** Only the current Android user, the live authorized session and our own service. */
-internal class FocusServiceSettings(user: Int, private val uid: Int) {
-    private val binder = requireNotNull(Shizuku.getBinder())
-    private val server = IShizukuService.Stub.asInterface(binder)
+internal class FocusServiceSettings(user: Int, route: RecoveryAccess) {
+    init { require(user >= 0) }
+    private val execute: suspend (Array<String>) -> String = when (route.method) {
+        Access.ROOT -> { args ->
+            require(route.uid == 0)
+            rootOutput(args, false)
+        }
+        Access.SYSTEM, Access.SHIZUKU -> shizukuSettings(route.uid)
+        else -> error("No active access method")
+    }
     private val command = arrayOf("/system/bin/settings", "--user", user.toString())
     private val setting = arrayOf("secure", Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-    private suspend fun checked(): IShizukuService = boundedIo {
-        check(binder === Shizuku.getBinder() && binder.pingBinder())
-        check(server.checkSelfPermission() && server.uid == uid && binder === Shizuku.getBinder())
-        server
-    }
     suspend fun read(): String {
-        val output = checked().remote(command + "get" + setting, false)
+        val output = execute(command + "get" + setting)
         // Never mistake missing or truncated command output for an empty service list.
         check(output.endsWith('\n') && output.length <= 8192)
         return output.removeSuffix("\n")
     }
     suspend fun write(value: String) {
         require(value.substringAfterLast(':') == "${BuildConfig.APPLICATION_ID}/${FocusService::class.java.name}")
-        check(checked().remote(command + "put" + setting + value, false).isBlank())
+        check(execute(command + "put" + setting + value).isBlank())
     }
 }
 
@@ -292,15 +306,24 @@ internal suspend fun <T> safely(block: suspend () -> T): T? = try { block() }
 catch (e: CancellationException) { throw e }
 catch (_: Exception) { null }
 
+private val rootArgument = Regex("[a-zA-Z0-9_./:+$-]+")
+
+internal fun rootCommand(args: Array<String>): String {
+    require(args.isNotEmpty() && args.all { rootArgument.matches(it) })
+    // Other services can contain nested class names. Keep the dollar sign literal.
+    return "test \"$(/system/bin/id -u)\" = 0 && exec " + args.joinToString(" ") { if ('$' in it) "'$it'" else it }
+}
+
+private suspend fun rootOutput(args: Array<String>, matrix: Boolean): String =
+    localOutput(ProcessBuilder("su", "-c", rootCommand(args)), args, matrix, 12_000)
+
 /** Only closed operations, with validated numeric values and package identifiers. */
 class RootAccess : Transport, ColorPort {
     private var lost = false
     override suspend fun accessIssue() = if (lost) Problem.LOST else null
     private suspend fun call(args: Array<String>, matrix: Boolean = false): String {
-        require(args.all { it.matches(Regex("[a-zA-Z0-9_./:+-]+")) })
-        val command = "test \"$(/system/bin/id -u)\" = 0 && exec " + args.joinToString(" ")
         return try {
-            localOutput(ProcessBuilder("su", "-c", command),args,matrix,12_000)
+            rootOutput(args, matrix)
                 .also { if (matrix) lost = false }
         } catch (e: Exception) {
             if (matrix && e !is CancellationException) lost = true

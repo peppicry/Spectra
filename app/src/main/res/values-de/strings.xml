@@ -128,7 +128,7 @@
     <string name="service_required">Automatisierung pausiert. Spectra unter Bedienungshilfen aktivieren.</string>
     <string name="service_ready">Fensterereignisse aktiviert</string>
     <string name="restore_accessibility">Bedienungshilfe automatisch reaktivieren</string>
-    <string name="restore_accessibility_hint">Nach einem erzwungenen Stopp versucht Spectra beim Öffnen, den Dienst über Shizuku zu reaktivieren.</string>
+    <string name="restore_accessibility_hint">Nach einem erzwungenen Stopp versucht Spectra beim Öffnen, den Dienst über Shizuku oder Root zu reaktivieren.</string>
     <string name="stop_info_missing">Android meldet nicht, ob Spectra zwangsweise beendet wurde.</string>
     <string name="service_restored">Bedienungshilfe wieder aktiviert</string>
     <string name="global_warning">Die aktive App bestimmt die Farben aller Fenster.</string>

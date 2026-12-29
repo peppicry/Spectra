@@ -74,7 +74,9 @@ The optional [accessibility service](../app/src/main/java/app/spectra/system/Foc
 
 [Automatic recovery](../app/src/main/java/app/spectra/system/AccessibilityRecovery.kt) is a separate choice stored on this device. You can enable it only while automation and the accessibility service are active. Turning off automation or disconnecting the accessibility service clears that choice. Backups cannot turn it on.
 
-On the first foreground launch after [a reported force stop](https://developer.android.com/reference/android/app/ApplicationStartInfo#wasForceStopped()), Spectra waits briefly for an authorized Shizuku connection. It checks the current Android user's enabled services twice and skips the write if the list changed or could not be parsed. It adds only its own entry and checks that the service actually connects. If recovery fails, open **Apps** and follow the link to Accessibility.
+On the first foreground launch after [a reported force stop](https://developer.android.com/reference/android/app/ApplicationStartInfo#wasForceStopped()), Spectra waits for the selected connection. It uses the current Shizuku session or an authorized Root connection. Each Root command checks for UID 0. Recovery stops if the method or UID changes. It never switches methods to obtain access.
+
+Spectra reads the current Android user's enabled services twice and skips the write if the list changed or could not be parsed. It adds only its own entry and checks that the service actually connects. If recovery fails, open **Apps** and follow the link to Accessibility.
 
 When focus changes, Spectra waits for the configured focus delay. Another event during that delay replaces the pending choice. The last eligible app takes precedence, even when several windows are visible. A profile changes the entire display.
 

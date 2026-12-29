@@ -128,7 +128,7 @@
     <string name="service_required">Automation paused. Enable Spectra in Accessibility.</string>
     <string name="service_ready">Window events enabled</string>
     <string name="restore_accessibility">Automatically re-enable accessibility</string>
-    <string name="restore_accessibility_hint">When reopened after a force stop, Spectra tries to restore the service through Shizuku.</string>
+    <string name="restore_accessibility_hint">After a force stop, Spectra tries to restore the service via Shizuku or Root when you reopen the app.</string>
     <string name="stop_info_missing">Android cannot report whether Spectra was force-stopped.</string>
     <string name="service_restored">Accessibility restored</string>
     <string name="global_warning">The focused app sets the colors for all windows.</string>

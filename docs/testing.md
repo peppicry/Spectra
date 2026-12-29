@@ -1,5 +1,15 @@
 # Spectra test results
 
+## 0.5.3
+
+Build 13 passed 131 unit tests and 43 Android tests. One demo test timed out waiting for a snackbar to disappear. We confirmed it closed on its own outside the test, advanced the Compose clock in the test and reran it successfully. Lint reported 27 warnings, one suggestion and no errors.
+
+We installed the signed build over 0.5.2 on a phone with Root access. With automatic recovery enabled, we force-stopped Spectra and checked that Android had removed its service. Android reported a force stop on the next cold start. Spectra restored the service through Root and started receiving window events again. The other two accessibility services and the display matrix stayed unchanged.
+
+We then turned off automatic recovery. The accessibility service stayed connected and app automation stayed on.
+
+The [recovery tests](../app/src/test/java/app/spectra/AccessibilityRecoveryTest.kt) cover revoked access, a change of connection method with the same UID and nested class names in the service list.
+
 ## 0.5.2
 
 Build 12 passed 128 [unit tests](../app/src/test/java/app/spectra) and 43 [Android tests](../app/src/androidTest/java/app/spectra). The Android 16 emulator timed out during startup and one profile test. Both passed on rerun with the original timeouts. Lint reported 27 warnings, one suggestion and no errors.

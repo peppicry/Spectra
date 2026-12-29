@@ -179,6 +179,9 @@ class FlowsTest {
         // On compact screens the snackbar briefly covers the bottom row.
         val notice = rule.onAllNodesWithText(text(R.string.demo_applied))
         rule.waitUntil(4000) { notice.fetchSemanticsNodes().isNotEmpty() }
+        // Let the short snackbar elapse on Compose's clock. Slow emulators can spend
+        // more time fetching the semantics tree than advancing the next frame.
+        rule.mainClock.advanceTimeBy(4_000L)
         rule.waitUntil(10000) { notice.fetchSemanticsNodes().isEmpty() }
         find(R.string.restore).performScrollTo().performClick()
         val number = decimal(100,rule.activity.resources.configuration.locales[0])

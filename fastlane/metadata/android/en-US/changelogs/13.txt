@@ -1,0 +1,1 @@
+With automation enabled, Spectra can now restore its accessibility service through Root or Shizuku when you reopen the app after a force stop. Turn this on in Apps while the service is running.
