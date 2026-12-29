@@ -70,7 +70,7 @@ When Android is already applying saturation, the preview uses the ratio between 
 
 ## App profiles
 
-The optional [accessibility service](../app/src/main/java/app/spectra/system/FocusService.kt) uses the package and class from window change events. Window content retrieval is [disabled](../app/src/main/res/xml/focus.xml). There’s no polling loop.
+The optional [accessibility service](../app/src/main/java/app/spectra/system/FocusService.kt) uses window change events to trigger a [focus check](../app/src/main/java/app/spectra/system/WindowFocus.kt). Window content retrieval is [disabled](../app/src/main/res/xml/focus.xml). There’s no polling loop.
 
 [Automatic recovery](../app/src/main/java/app/spectra/system/AccessibilityRecovery.kt) is a separate choice stored on this device. You can enable it only while automation and the accessibility service are active. Turning off automation or disconnecting the accessibility service clears that choice. Backups cannot turn it on.
 
@@ -78,7 +78,9 @@ On the first foreground launch after [a reported force stop](https://developer.a
 
 Spectra reads the current Android user's enabled services twice and skips the write if the list changed or could not be parsed. It adds only its own entry and checks that the service actually connects. If recovery fails, open **Apps** and follow the link to Accessibility.
 
-When focus changes, Spectra waits for the configured focus delay. Another event during that delay replaces the pending choice. The last eligible app takes precedence, even when several windows are visible. A profile changes the entire display.
+After the configured delay, Spectra checks which activity owns focus on the relevant display through the active Shizuku or Root connection. It filters the window report as it arrives, keeping only the display, Android user and package for the decision. It does not save the report. An overlay can trigger a check while the same app keeps its profile.
+
+Spectra checks again after 160 ms if an app appears to have lost focus or the activity is changing. If focus remains unclear, it waits for another event. A newer event can cancel the pending switch. On systems without a focus report, Spectra checks whether the event names an activity declared by the app. A profile changes the entire display.
 
 When leaving an app, Spectra checks whether the current value still matches what it applied. If another tool changed the setting, Spectra leaves that change alone. A lost connection can delay restoration until access returns.
 

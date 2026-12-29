@@ -199,6 +199,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     override suspend fun read() = observe(inspecting=false)
 
     override suspend fun accessIssue() = device.accessIssue()
+    override suspend fun focusReport() = device.focusReport()
 
     // A diagnostic read must never recover a pending trial or edit the recovery journal.
     suspend fun inspect() = observe(inspecting=true)

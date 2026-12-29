@@ -1,0 +1,1 @@
+App profiles now stay active when an overlay appears or the screen rotates. Spectra checks which app has focus before restoring your previous colors.

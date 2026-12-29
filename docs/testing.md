@@ -1,5 +1,13 @@
 # Spectra test results
 
+## 0.5.4
+
+Build 14 passed 139 unit tests and 45 Android tests. During emulator startup, Android stopped four test runs before they began. One simulated swipe on the color wheel also left the previous color selected. All five suites passed on rerun with the original timeouts. Lint reported 27 warnings, one suggestion and no errors.
+
+On 0.5.3, the Monochrome profile sometimes switched off less than a second after it took effect, with Free Fire MAX still in the foreground. An early 0.5.4 build also hit a pattern error on Android. We replaced the pattern with a field parser and added [Android tests](../app/src/androidTest/java/app/spectra/WindowFocusAndroidTest.kt) for a floating window and a live window report.
+
+We tested the signed APK with Shizuku running as System and the same profile assignment. We brought the game to the foreground three times. All 176 display readings after the profile took effect stayed monochrome until we left the game. The longest run lasted 42 seconds. We returned to Spectra twice and to the Android home screen once. Each time, the display matrix matched the one recorded before the test. We did not play a match.
+
 ## 0.5.3
 
 Build 13 passed 131 unit tests and 43 Android tests. One demo test timed out waiting for a snackbar to disappear. We confirmed it closed on its own outside the test, advanced the Compose clock in the test and reran it successfully. Lint reported 27 warnings, one suggestion and no errors.

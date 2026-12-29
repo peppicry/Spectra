@@ -32,6 +32,7 @@ interface Transport {
     suspend fun send(value: Int)
     // Check an existing session without requesting permission or making a display change.
     suspend fun accessIssue(): Problem? = null
+    suspend fun focusReport(): String? = null
 }
 
 object Demo : Transport {
@@ -44,13 +45,14 @@ private const val SERVICE = "SurfaceFlinger"
 private const val TOKEN = "android.ui.ISurfaceComposer"
 private const val SATURATION = 1022
 private val dumpArgs = arrayOf("/system/bin/dumpsys", SERVICE)
+private val focusArgs = arrayOf("/system/bin/dumpsys", "window", "displays")
 private fun writeArgs(value: Int): Array<String> {
     require(value in 0..200)
     return arrayOf("/system/bin/service", "call", SERVICE, "$SATURATION", "f", (value / 100f).toString())
 }
 
 /** Drain both pipes concurrently. Do not retain other apps' layer names or save dumps. */
-private fun InputStream.collectOutput(matrixOnly: Boolean, report: Boolean = false): String =
+private fun InputStream.collectOutput(matrixOnly: Boolean, report: Boolean = false, focus: Boolean = false): String =
     object : java.io.FilterInputStream(this) {
         private var remaining = 8 * 1024 * 1024
         override fun read(b: ByteArray, off: Int, len: Int): Int {
@@ -58,6 +60,7 @@ private fun InputStream.collectOutput(matrixOnly: Boolean, report: Boolean = fal
             return super.read(b,off,minOf(len,remaining)).also { if (it > 0) remaining -= it }
         }
     }.bufferedReader().useLines { lines ->
+    if (focus) return@useLines focusRecords(lines)
     buildString {
         lines.forEach { line ->
             if (report) {
@@ -120,7 +123,9 @@ internal suspend fun processOutput(
 ): String {
     try {
         return withTimeoutOrNull(timeoutMs) {
-            val out = async { blockingIo { stdout.collectOutput(matrix,args.last() == "color_display") } }
+            val out = async { blockingIo {
+                stdout.collectOutput(matrix, args.last() == "color_display", args.contentEquals(focusArgs))
+            } }
             val err = async { blockingIo { stderr.collectOutput(false) } }
             val exit = blockingIo(block = wait)
             checkedOutput(args,exit,out.await(),err.await())
@@ -262,6 +267,7 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
         requireNotNull(session).also { check(issue(it) == null) }
     }
     override suspend fun accessIssue(): Problem? = boundedIo { issue(requireNotNull(session)) }
+    override suspend fun focusReport() = guard().remote(focusArgs, false)
     override suspend fun read(): Reading {
         val server = guard()
         return safely { MatrixReader.read(server.remote(dumpArgs, true)) } ?: Reading()
@@ -321,6 +327,7 @@ private suspend fun rootOutput(args: Array<String>, matrix: Boolean): String =
 class RootAccess : Transport, ColorPort {
     private var lost = false
     override suspend fun accessIssue() = if (lost) Problem.LOST else null
+    override suspend fun focusReport() = call(focusArgs)
     private suspend fun call(args: Array<String>, matrix: Boolean = false): String {
         return try {
             rootOutput(args, matrix)

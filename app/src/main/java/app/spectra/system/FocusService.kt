@@ -13,13 +13,13 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Uses package metadata from window events only. No nodes, screenshots, usage log or polling. */
+/** Window events trigger a focus check. No nodes, screenshots, usage log or polling. */
 class FocusService : AccessibilityService() {
     private val app get() = application as Spectra
     private var observing: Job? = null
     private var settling: Job? = null
     private var registered = false
-    private var last: String? = null
+    private var hint: WindowHint? = null
     private val serial = Mutex()
     @Volatile private var revision = 0L
     private val screen = object : BroadcastReceiver() {
@@ -45,7 +45,8 @@ class FocusService : AccessibilityService() {
                     it.connection.write != Write.REFUSED
             }.distinctUntilChanged()) { data, ready -> Triple(data.prefs, data.catalog, ready && data.ready) }
                 .distinctUntilChangedBy { (p, catalog, ready) ->
-                    listOf(p.automation, p.exit, p.lock, p.settleMs, catalog, ready)
+                    listOf(p.automation, p.exit, p.lock, p.settleMs, catalog.links,
+                        catalog.profiles, catalog.standard, ready)
                 }.collect { (prefs, _, ready) ->
                     withContext(Dispatchers.Main.immediate) {
                         listen(prefs.automation && ready)
@@ -64,7 +65,9 @@ class FocusService : AccessibilityService() {
                 ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             } else {
                 unregisterReceiver(screen)
-                last = null
+                revision++
+                settling?.cancel()
+                hint = null
                 app.timetable.focus = null
             }
             registered = on
@@ -73,6 +76,7 @@ class FocusService : AccessibilityService() {
         serviceInfo?.let { if (it.eventTypes != events) { it.eventTypes = events; serviceInfo = it } }
     }
 
+    @android.annotation.SuppressLint("NewApi")
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!registered || event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
@@ -80,48 +84,66 @@ class FocusService : AccessibilityService() {
         if (pkg == "android" || pkg == "com.android.systemui" ||
             window.contains("InputMethod") || window.contains("SoftInputWindow") ||
             window.startsWith("android.widget.") || window.contains("Dialog")) return
-        if (pkg == last || locked()) return
-        last = pkg
-        app.timetable.focus = pkg
+        if (locked()) return
+        val display = try { event.displayId.takeIf { it >= 0 } } catch (_: NoSuchMethodError) { null }
+        val next = WindowHint(pkg, window, display)
+        if (next == hint && (settling?.isActive == true || pkg == app.timetable.focus)) return
+        hint = next
         schedule()
     }
 
+    @Suppress("DEPRECATION")
+    private suspend fun isDeclaredActivity(candidate: WindowHint): Boolean = safely {
+        boundedIo(450) {
+            val component = ComponentName(candidate.pkg, candidate.activity)
+            packageManager.getActivityInfo(component, 0).packageName == candidate.pkg
+        }
+    } == true
+
     private fun schedule(immediate: Boolean = false) {
         settling?.cancel()
-        val target = last
+        val candidate = hint
         val mine = ++revision
         val off = locked()
         settling = app.launchIO {
             if (!immediate) delay(app.repo.ready().prefs.settleMs.toLong())
-            currentCoroutineContext().ensureActive()
-            // Once sent, always complete readback and journal before dispatching the next focus.
-            withContext(NonCancellable) {
-                serial.withLock {
-                    if (mine != revision) return@withLock
-                    val data = app.repo.ready()
-                    if (app.controller.paused.value) return@withLock
-                    val original = app.repo.session()
-                    val fallback = Automation.target(target, off, data.prefs, data.catalog, original)
-                    val timed = if (!off && fallback?.done == true) app.timetable.active(data) else null
-                    val plan = timed?.let { Plan(it.value,it.id,done=true) } ?: fallback ?: return@withLock
-                    val display = app.controller.state.value
-                    val actual = display.identified ?: return@withLock
-                    if (!display.connection.online || !display.connection.usable) return@withLock
-                    if (display.trialSeconds > 0) return@withLock
-                    if (original != null && (original.owned != actual || original.ownedColors != display.colors.tuning)) {
-                        app.repo.session(null)
-                        return@withLock
-                    }
-                    val previous = original?.baseline ?: actual
-                    val before = original?.beforeColors ?: display.colors.tuning
-                    val colors = data.catalog.find(plan.profile)?.tuning ?: before
-                    val pending = Session(previous, display.colors.snap(plan.value),before,colors)
+            serial.withLock {
+                if (mine != revision || app.controller.paused.value) return@withLock
+                val data = app.repo.ready()
+                val original = app.repo.session()
+                val target = when {
+                    off || !data.prefs.automation || data.catalog.links.values.none { it.enabled } -> null
+                    else -> confirmedFocus(app.timetable.focus, original != null, candidate,
+                        read = { app.controller.windowFocus(candidate?.display) },
+                        isActivity = ::isDeclaredActivity) ?: return@withLock
+                }
+                currentCoroutineContext().ensureActive()
+                if (mine != revision || off != locked()) return@withLock
+                if (!off) app.timetable.focus = target
+                val fallback = Automation.target(target, off, data.prefs, data.catalog, original)
+                val timed = if (!off && fallback?.done == true) app.timetable.active(data) else null
+                val plan = timed?.let { Plan(it.value,it.id,done=true) } ?: fallback ?: return@withLock
+                val display = app.controller.state.value
+                val actual = display.identified ?: return@withLock
+                if (!display.connection.online || !display.connection.usable || display.trialSeconds > 0) return@withLock
+                if (original != null && (original.owned != actual || original.ownedColors != display.colors.tuning)) {
+                    app.repo.session(null)
+                    return@withLock
+                }
+                val previous = original?.baseline ?: actual
+                val before = original?.beforeColors ?: display.colors.tuning
+                val colors = data.catalog.find(plan.profile)?.tuning ?: before
+                val pending = Session(previous, display.colors.snap(plan.value),before,colors)
+                // A newer event can stop the write until dispatch. Always finish readback once sent.
+                withContext(NonCancellable) {
+                    if (mine != revision) return@withContext
                     if (actual != pending.owned || display.colors.tuning != colors) {
                         app.repo.session(pending)
                         if (!app.controller.apply(plan.value, plan.profile, expected = actual,
-                            tuning = colors, expectedColors = display.colors.tuning,automatic=true)) {
+                            tuning = colors, expectedColors = display.colors.tuning, automatic = true,
+                            guard = { mine == revision && off == locked() })) {
                             if (app.controller.state.value.identified == actual) app.repo.session(original)
-                            return@withLock
+                            return@withContext
                         }
                     }
                     app.repo.session(if (plan.done) null else pending)
@@ -129,7 +151,7 @@ class FocusService : AccessibilityService() {
             }
         }
     }
-    override fun onInterrupt() { settling?.cancel() }
+    override fun onInterrupt() { revision++; settling?.cancel() }
     override fun onUnbind(intent: Intent?): Boolean {
         app.timetable.focus = null
         connected.value = false

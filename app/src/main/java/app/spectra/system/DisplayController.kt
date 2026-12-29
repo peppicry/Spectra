@@ -315,6 +315,14 @@ class DisplayController(
     fun finishGesture() { realtimeBase = null }
     fun stopRealtime() { sequence.incrementAndGet(); finishGesture() }
 
+    internal suspend fun windowFocus(display: Int?): WindowFocus = lock.withLock {
+        val link = state.value.connection
+        if (!link.online || !link.usable || link.local) return@withLock WindowFocus.Changing
+        val epoch = generation.get()
+        val records = withTimeoutOrNull(1_200) { safely { transport.focusReport() } }
+        if (generation.get() != epoch) WindowFocus.Changing else parseFocus(records, user, display)
+    }
+
     suspend fun apply(value: Int, profile: String? = null, expected: Int? = null,
                       tuning: Tuning? = null, expectedColors: Tuning? = null,
                       automatic: Boolean = false, guard: (() -> Boolean)? = null): Boolean {

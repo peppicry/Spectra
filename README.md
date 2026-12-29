@@ -4,7 +4,7 @@
 
 Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.5.3](https://github.com/peppicry/Spectra/releases/download/v0.5.3/Spectra-0.5.3-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.5.3) · [Test results](docs/testing.md#053)
+**[Download Spectra 0.5.4](https://github.com/peppicry/Spectra/releases/download/v0.5.4/Spectra-0.5.4-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.5.4) · [Test results](docs/testing.md#054)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -73,7 +73,7 @@ When Shizuku runs as the ADB shell, look for **Home → Android filters**. Depen
 - In **Profiles**, edit any of the six presets or create your own. Star a profile to show it on the Home screen.
 - Select **Include screen colors** to save your color adjustments and filter with a profile. Existing saturation profiles leave your other display settings alone. Test imported colors in **Screen colors → Load profile colors** before using them automatically.
 - In **Apps**, tap an app. If Android offers **Only this app** for your connection, you can reduce saturation for that app’s windows without the accessibility service. Set it to 100% and tap **Apply** to clear the adjustment. Some devices expose this filter to the ADB shell while keeping it unavailable to System.
-- In **Apps**, assign a profile to an app. To switch automatically, turn on **Enable automation** and allow Spectra’s accessibility service. In split screen, the focused app’s profile affects both windows.
+- In **Apps**, assign a profile to an app. To switch automatically, turn on **Enable automation** and allow Spectra’s accessibility service. The profile stays active when a floating window appears over the app without taking focus. In split screen, the focused app’s profile affects both windows.
 - Android can disable the accessibility service when you force stop Spectra. To restore it automatically, turn on **Automatically re-enable accessibility** in **Apps** while the service is running. The next time you open Spectra after Android reports a force stop, it tries to restore its own service through your authorized Shizuku or Root connection. This option is off by default. Turning off automation or disabling the service yourself clears it.
 - In **Settings**, choose what happens when you leave an app or lock the screen. You can also export profiles and settings to separate JSON files.
 - **Scheduled profiles** switches profiles daily at approximate local times. A manual adjustment takes priority until the next time slot. An app with an assigned profile takes priority over the schedule.
@@ -101,7 +101,9 @@ To get the next pre-release, go to **Settings → App updates** and turn on **In
 
 By default, Spectra checks GitHub for stable releases about every six hours and downloads updates over Wi-Fi. Android schedules the checks, so the timing can vary. You can turn off automatic checks or enable **Install automatically**. Android may still ask you to confirm. Spectra checks the APK’s SHA-256 digest, package name, version and signing certificate before installation.
 
-Display controls and profiles work offline. Update requests go to GitHub without your profiles, settings or app list. There are no ads or analytics. The optional accessibility service uses window change events to identify the focused app. It doesn’t read screen content or keep a usage history. Profile backups include the package names of apps you’ve assigned.
+Display controls and profiles work offline. Update requests go to GitHub without your profiles, settings or app list. There are no ads or analytics. Profile backups include the package names of apps you’ve assigned.
+
+With app automation enabled, the accessibility service listens for window changes. Spectra uses your existing Shizuku or Root connection to [check which app has focus](docs/implementation.md#app-profiles). It doesn’t read screen content, save window reports or keep a usage history.
 
 Available in English, Brazilian Portuguese and German.
 
