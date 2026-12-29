@@ -23,6 +23,45 @@ class ColorPipelineTest {
         override fun approved(tuning: Tuning) = tuning.neutral || tuning in confirmed
         override fun approve(tuning: Tuning) { confirmed += tuning }
     }
+    @Test fun appReviewConfirmsButRestoresBeforeSavingTheLink() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        val start = Adjustment.from(ctrl.state.value.connection)!!
+        assertTrue(ctrl.preview(red,135,start))
+        assertTrue(ctrl.endTrial(true,restoreAfterApproval=true))
+        assertEquals(Composition(base),port.config)
+        assertTrue(journal.approved(red))
+        assertFalse(journal.hasPending)
+        val other = red.withContrast(110)
+        assertTrue(ctrl.preview(other,0,start))
+        advanceTimeBy(13000)
+        assertEquals(Composition(base),port.config)
+        assertFalse(journal.approved(other))
+    }
+
+    @Test fun supersededFramesAndGlobalPauseCannotWrite() = runTest {
+        val port = Port()
+        val journal = Journal().apply { approve(red) }
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        val start = AppColors(120,Tuning())
+        val fade = AppFade(start,AppColors(0,red),3)
+        assertFalse(ctrl.applyStep(fade,1,start){false})
+        assertEquals(0,port.direct+port.matrices)
+        assertTrue(ctrl.applyStep(fade,1,start){true})
+        val mid = fade.frame(1)
+        assertEquals(mid.value,port.config.factor)
+        assertEquals(mid.tuning,port.config.tuning)
+        assertFalse(journal.approved(mid.tuning))
+        assertTrue(ctrl.apply(120,expected=mid.value,tuning=Tuning(),expectedColors=mid.tuning,automatic=true))
+        assertEquals(Composition(base),port.config)
+        ctrl.togglePause(120)
+        assertFalse(ctrl.applyStep(fade,1,start){true})
+        assertEquals(Composition(base),port.config)
+    }
+
     @Test fun comparisonRestoresBothValuesAndConfirmsOnlyOnKeep() = runTest {
         val port = Port()
         val journal = Journal()
@@ -87,6 +126,8 @@ class ColorPipelineTest {
         var matrices = 0
         var direct = 0
         var shell = 0
+        var zeroBottomRow = false
+        var noStatus = false
         var ignored = false
         var deny = false
         var onSend: (() -> Unit)? = null
@@ -108,14 +149,17 @@ class ColorPipelineTest {
             check(!deny)
             matrices++
             if (ignored) return
-            val tuning = listOf(Tuning(),red,Tuning(listOf(200,100,100,100))).single {
+            val tuning = listOf(Tuning(),red,red.withContrast(110),Tuning(listOf(100,87,100,100)),
+                Tuning(listOf(200,100,100,100))).single {
                 it.affine(config.base.dim)==values
             }
             config=config.copy(tuning=tuning)
         }
         override suspend fun query(request: ColorRequest): String = when(request) {
             ColorRequest.Screen -> if (deny || --readsUntilFailure == 0) error("Read unavailable")
-                else external ?: "colorTransformMatrix=[" + config.expected().chunked(4)
+                else external ?: "colorTransformMatrix=[" + config.expected().mapIndexed { i,v ->
+                    if (zeroBottomRow && i==15 && config.percent<100) 0f else v
+                }.chunked(4)
                 .joinToString("") { row -> row.joinToString(",","[","]") { String.format(Locale.US,"%.3f",it) } } + "]"
             ColorRequest.Help -> "set-saturation LEVEL\nset-layer-saturation LEVEL CALLER_PACKAGE TARGET_PACKAGE"
             ColorRequest.Mode -> "0"
@@ -143,7 +187,8 @@ class ColorPipelineTest {
                     ""
                 }
             }
-            ColorRequest.Report -> "Global saturation:\n    Activated: "+(config.percent<100)+
+            ColorRequest.Report -> "Global saturation:\n    "+
+                (if (noStatus) "Not available" else "Activated: "+(config.percent<100))+
                 "\nApp Saturation:\n    my.target:\n        0:\n            mSaturationLevels: {"+
                 (if (app==100) "" else "app.spectra="+app)+"}\nReduce bright colors:\n    Activated: "+native.enabled+
                 "\n    mStrength = "+strength+"\n"
@@ -224,6 +269,42 @@ class ColorPipelineTest {
         val users="App Saturation:\n    pkg:\n        10:\n            mSaturationLevels: {another=2, app.spectra=90}\n        0:\n            mSaturationLevels: {other=50}"
         assertEquals(mapOf("pkg" to 90),TintReport.parse(users,10).layers)
         assertTrue(TintReport.parse(users,0).layers.isEmpty())
+    }
+
+    @Test fun nativeReductionWithZeroBottomRowRestoresAfterReconnection() = runTest {
+        val port = Port(2000).apply { noStatus=true; zeroBottomRow=true }
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SHIZUKU)
+        assertTrue(ctrl.apply(0,expected=120,automatic=true))
+        assertEquals(0,ctrl.state.value.identified)
+        ctrl.connect(Access.SHIZUKU)
+        assertTrue(ctrl.apply(54,expected=0,automatic=true))
+        assertEquals(45,port.config.percent)
+        assertTrue(ctrl.apply(120,expected=54,automatic=true))
+        assertNull(journal.owned)
+        assertEquals(100,port.config.percent)
+        // Once the native service has returned to 100%, its next reduction can end in 1.
+        port.zeroBottomRow=false
+        assertTrue(ctrl.apply(0,expected=120,automatic=true))
+        assertTrue(ctrl.apply(120,expected=0,automatic=true))
+        assertEquals(5,port.shell)
+    }
+
+    @Test fun zeroBottomRowCannotAuthorizeAnotherTransform() = runTest {
+        val raw = listOf(.231,.715,.072,0.0,.231,.715,.072,0.0,.231,.715,.072,0.0,0.0,0.0,0.0,0.0)
+        val zero = Composition(DisplayBase(100,1f),percent=0)
+        assertTrue(zero.matches(raw))
+        assertFalse(zero.matches(raw.toMutableList().apply { set(2,.082) }))
+        assertFalse(zero.matches(raw.toMutableList().apply { set(15,.5) }))
+        assertFalse(Composition(DisplayBase(100,1f)).matches(List(16) { if (it in listOf(0,5,10)) 1.0 else 0.0 }))
+        assertFalse(TintReport(false,-1,emptyMap()).confirms(zero,raw))
+        val port = Port(2000).apply { noStatus=true; zeroBottomRow=true; config=config.copy(percent=0) }
+        val ctrl = DisplayController(backgroundScope,{},{},Journal()){port}
+        ctrl.connect(Access.SHIZUKU)
+        assertNull(ctrl.state.value.identified)
+        assertFalse(ctrl.apply(100,automatic=true))
+        assertEquals(0,port.shell)
     }
 
     @Test fun shellOwnershipAndApps() = runTest {

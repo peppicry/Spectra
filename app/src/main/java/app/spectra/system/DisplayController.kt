@@ -325,7 +325,18 @@ class DisplayController(
 
     suspend fun apply(value: Int, profile: String? = null, expected: Int? = null,
                       tuning: Tuning? = null, expectedColors: Tuning? = null,
-                      automatic: Boolean = false, guard: (() -> Boolean)? = null): Boolean {
+                      automatic: Boolean = false, guard: (() -> Boolean)? = null): Boolean =
+        applyChecked(value,profile,expected,tuning,expectedColors,automatic,guard,null)
+
+    internal suspend fun applyStep(fade: AppFade, step: Int, previous: AppColors,
+                                   guard: () -> Boolean): Boolean {
+        val frame = fade.frame(step)
+        return applyChecked(frame.value,null,previous.value,frame.tuning,previous.tuning,true,guard,fade)
+    }
+
+    private suspend fun applyChecked(value: Int, profile: String?, expected: Int?, tuning: Tuning?,
+                                      expectedColors: Tuning?, automatic: Boolean, guard: (() -> Boolean)?,
+                                      fade: AppFade?): Boolean {
         require(value in 0..200)
         supersedeBoot()
         val token = sequence.incrementAndGet()
@@ -342,7 +353,7 @@ class DisplayController(
             val target = colors.snap(value)
             changes.update { it.copy(selected = target) }
             perform(target,profile,epoch,null,expected,tuning ?: profile?.let(profileColors),expectedColors,
-                automatic=automatic,guard=guard)
+                automatic=automatic,guard=guard,fade=fade)
         }
     }
 
@@ -370,7 +381,7 @@ class DisplayController(
                                 expected: Int? = null, tuning: Tuning? = null,
                                 expectedColors: Tuning? = null, bootPending: (() -> Boolean)? = null,
                                 automatic: Boolean = false, pausing: Adjustment? = null,
-                                guard: (() -> Boolean)? = null): Boolean {
+                                guard: (() -> Boolean)? = null, fade: AppFade? = null): Boolean {
         val old = state.value
         val link = old.connection
         if (held.value && pausing == null || !link.usable || generation.get() != epoch ||
@@ -407,7 +418,10 @@ class DisplayController(
             val adjust = !link.local && tuning != null && tuning != updated.colors.tuning
             if (adjust) {
                 if (!updated.colors.matrix) throw ColorFailure(Problem.NEEDS_MATRIX)
-                if (journal?.approved(requireNotNull(tuning)) != true) throw ColorFailure(Problem.REVIEW)
+                // Only applyStep can supply an interpolated frame. Never persist its approval.
+                val between = fade != null && journal?.approved(fade.start.tuning) == true &&
+                    journal.approved(fade.end.tuning)
+                if (!between && journal?.approved(requireNotNull(tuning)) != true) throw ColorFailure(Problem.REVIEW)
             }
             if (bootPending != null && !bootPending()) return false
             if (!link.local && before.value != null && before.value != value) capture(before.value)
@@ -634,7 +648,7 @@ class DisplayController(
         changes.update { it.copy(trialSeconds = 0) }
     }
 
-    suspend fun endTrial(keep: Boolean): Boolean = colorAction { surface ->
+    suspend fun endTrial(keep: Boolean, restoreAfterApproval: Boolean = false): Boolean = colorAction { surface ->
         val origin = trialOrigin
         if (origin == null && journal?.pendingNative == null) return@colorAction
         val applied = state.value.colors.tuning
@@ -653,6 +667,13 @@ class DisplayController(
             val change = journal?.pendingChange
             if (read.value == null || surface.status.tuning != applied ||
                 change != null && read.value != change.target.factor) throw ColorFailure(Problem.EXTERNAL)
+            if (restoreAfterApproval) {
+                if (change == null) throw ColorFailure(Problem.EXTERNAL)
+                val restored = surface.rollback()
+                changes.update { it.copy(connection=it.connection.observed(restored)) }
+                journal.approve(applied)
+                return@colorAction
+            }
             if (change != null && read.value != change.original.factor) capture(change.original.factor)
             journal!!.approve(applied)
             receipts?.last = Adjustment.from(state.value.connection.observed(read))

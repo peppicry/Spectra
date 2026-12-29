@@ -51,7 +51,8 @@ fun ColumnScope.ColorPicker(hsl: Hsl, change: (Hsl) -> Unit) {
 
 @Composable
 internal fun ColorAxis(name: Int, unit: Scale, value: Float, brush: Brush, tint: Color,
-                       valueColor: Color = cs.primary, change: (Float) -> Unit) {
+                       valueColor: Color = cs.primary, reset: (@Composable () -> Unit)? = null,
+                       change: (Float) -> Unit) {
     val title = s(name)
     val span = unit.max-unit.min
     val number = unit.min + (value * span).roundToInt()
@@ -63,6 +64,7 @@ internal fun ColorAxis(name: Int, unit: Scale, value: Float, brush: Brush, tint:
         InlineValue(title,number,unit,valueColor) {
             if (it != number) change((it-unit.min).toFloat() / span)
         }
+        reset?.invoke()
     }
     Slider(controlledSlider(value),{ next ->
         val v = next.coerceIn(0f,1f)
@@ -74,7 +76,15 @@ internal fun ColorAxis(name: Int, unit: Scale, value: Float, brush: Brush, tint:
         stateDescription = number.toString() + unit.suffix
     }, interactionSource = interactions,track = {
         Box(Modifier.fillMaxWidth().height(16.dp).clip(CircleShape).background(brush)
-            .border(1.dp,cs.outlineVariant.copy(alpha=.45f),CircleShape))
+            .border(1.dp,cs.outlineVariant.copy(alpha=.45f),CircleShape).then(
+                if (reset == null) Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    val x = size.width * (unit.neutral-unit.min).toFloat()/span
+                    if (x > 0 && x < size.width && number != unit.neutral) {
+                        drawCircle(Color.Black.copy(.6f),3.dp.toPx(),androidx.compose.ui.geometry.Offset(x,center.y))
+                        drawCircle(Color.White,1.6.dp.toPx(),androidx.compose.ui.geometry.Offset(x,center.y))
+                    }
+                }))
     },thumb = {
         val outline = ink(tint)
         Canvas(Modifier.size(24.dp,40.dp)) {

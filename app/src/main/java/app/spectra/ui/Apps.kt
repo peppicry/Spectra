@@ -98,25 +98,30 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
     val icons = remember(ctx,reload) { LruCache<String, ImageBitmap>(64) }
     var query by rememberSaveable { mutableStateOf("") }
     var configured by rememberSaveable { mutableStateOf(false) }
+    var status by rememberSaveable { mutableIntStateOf(0) }
     var system by rememberSaveable { mutableStateOf(false) }
     var pkg by rememberSaveable { mutableStateOf<String?>(null) }
     val catalog = data.catalog
     val forced = catalog.find(assigning)
-    val rows = remember(apps,query,configured,system,catalog.links,colors.layers) {
+    val now = rememberRuleTime(catalog.links)
+    val rows = remember(apps,query,configured,status,system,catalog.links,colors.layers,now) {
         val term = query.trim()
         apps.orEmpty().filter {
             val assigned = it.pkg in catalog.links || it.pkg in colors.layers
-            (system || !it.system || assigned) && (!configured || assigned) &&
+            val rule = catalog.links[it.pkg]
+            val paused = rule != null && !rule.active(now)
+            (system || !it.system || assigned || term.isNotEmpty()) &&
+                (!configured || assigned && when (status) { 1 -> !paused; 2 -> paused; else -> true }) &&
                 (it.name.contains(term,true) || it.pkg.contains(term,true))
         }
     }
     fun associate(key: String, id: String?) {
         model.profiles { c ->
-            c.copy(links = if (id == null) c.links - key else c.links + (key to Link(id)))
+            c.setLink(key,(c.links[key] ?: Link()).copy(profile=id))
         }
     }
     val scroll = rememberLazyListState()
-    LaunchedEffect(query,configured,system) { if (scroll.firstVisibleItemIndex > 0) scroll.scrollToItem(0) }
+    LaunchedEffect(query,configured,system,status) { if (scroll.firstVisibleItemIndex > 0) scroll.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { AutomationPanel(model,data.prefs) }
@@ -128,7 +133,7 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                         Glyph(R.drawable.ic_close,s(R.string.close)) })
                 if (expressive) {
                     AppSearch(query) { query=it }
-                    AppFilters(configured,system,{ configured=it },{ system=it })
+                    AppFilters(configured,system,{ configured=it; status=0 },{ system=it })
                 } else {
                     OutlinedTextField(query,{ query = it }, Modifier.fillMaxWidth(),shape=CircleShape,
                         colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=cs.surfaceContainer,
@@ -140,7 +145,7 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                         itemVerticalAlignment = Alignment.CenterVertically) {
                         SingleChoiceSegmentedButtonRow {
                             listOf(R.string.all_apps,R.string.configured).forEachIndexed { index, label ->
-                                SegmentedButton(selected = configured == (index == 1), onClick = { configured = index == 1 },
+                                SegmentedButton(selected = configured == (index == 1), onClick = { configured = index == 1; status=0 },
                                     colors=selectionColors(),
                                     shape = SegmentedButtonDefaults.itemShape(index,2)) {
                                     Text(s(label))
@@ -151,6 +156,14 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                             shape=CircleShape,leadingIcon = if (system) ({
                                 Glyph(R.drawable.ic_check,modifier=Modifier.size(18.dp))
                             }) else null)
+                    }
+                }
+                Reveal(configured && catalog.links.isNotEmpty()) {
+                    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        listOf(R.string.rule_running,R.string.rule_paused).forEachIndexed { index, label ->
+                            val selected = status == index+1
+                            FilterChip(selected,{ status=if (selected) 0 else index+1 },{ Text(s(label)) })
+                        }
                     }
                 }
             }
@@ -166,72 +179,50 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                     ctx.packageManager.getApplicationIcon(row.pkg).toBitmap(108,108).asImageBitmap()
                 }.getOrNull()?.also { icons.put(row.pkg,it) } }
             }
-            AppRow(row.name,row.pkg,bitmap,profile,layer,link?.enabled,onToggle={ on ->
+            AppRow(row.name,row.pkg,bitmap,profile,layer,link?.active(now),onToggle={ on ->
                 if (link != null) model.profiles { c ->
-                    c.copy(links = c.links + (row.pkg to link.copy(enabled = on)))
+                    val latest = c.links[row.pkg]
+                    if (latest == null) c else c.setLink(row.pkg,latest.copy(enabled=on,pauseUntil=0))
                 }
-            }) {
+            },customized=link?.changes?.isNotEmpty()==true,
+                paused=link != null && link.enabled && link.pauseUntil>now) {
                 if (forced == null) pkg = row.pkg
                 else associate(row.pkg, forced.id.takeUnless { link?.profile == forced.id })
             }
         }
     }
     pkg?.let { key ->
-        SpectraSheet(Facet.AUTOMATION, onDismissRequest = { pkg = null },sheetState=fullSheetState()) {
-            LazyColumn(contentPadding = PaddingValues(16.dp)) {
-                item {
-                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        if (expressive) ToneMark(R.drawable.ic_apps,Facet.AUTOMATION,42)
-                        Text(rows.find { it.pkg == key }?.name ?: key, style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-                if (colors.perApp) item {
-                    val actual = colors.layers[key] ?: 100
-                    var value by rememberSaveable(key,actual) { mutableIntStateOf(actual) }
-                    val title = s(R.string.layer_title)
-                    val scope = rememberCoroutineScope()
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-                        InlineValue(title,value,Scale.RELATIVE,cs.primary) { value=it }
-                    }
-                    Text(s(R.string.layer_hint,100),style=MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
-                    Slider(controlledSlider(value.toFloat(),100f),{ value=it.toInt() },
-                        Modifier.fillMaxWidth().semantics { contentDescription=title })
-                    if (display.issue != Problem.NONE)
-                        Text(s(app.spectra.problemMessage(display.issue)),color=cs.error)
-                    FooterActions(R.string.restore,R.string.apply,{ value=100 },{
-                        scope.launch {
-                            model.setLayer(key,value).join()
-                            if (model.display.value.issue == Problem.NONE) pkg=null
-                        }
-                    },secondaryEnabled=value!=100,primaryEnabled=value!=actual && !display.applying,restore=true)
-                    Section(R.string.profile_automation)
-                }
-                item { TextButton({ associate(key,null); pkg = null }) { Text(s(R.string.no_link)) } }
-                if (catalog.profiles.isEmpty()) item { Text(s(R.string.empty_profiles)) }
-                items(catalog.profiles, key = { it.id }) { p ->
-                    val selected = catalog.links[key]?.profile == p.id
-                    val t = if (expressive) profileTones(rgb(p.color)) else null
-                    ListItem(content = { Text(p.title(),style=controlTitle) }, supportingContent = {
-                        Text(factor(p.value),style=if (expressive) detailStyle else LocalTextStyle.current)
-                    },
-                        leadingContent = { if (expressive) ProfileMark(p,40)
-                            else Glyph(p.symbol.icon,tint = legible(rgb(p.color),cs.surface)) },
-                        trailingContent = { if (selected) Glyph(R.drawable.ic_check) },
-                        colors = if (t==null) ListItemDefaults.colors() else ListItemDefaults.colors(
-                            containerColor=if (selected) t.surface else lerp(cs.surfaceContainer,t.surface,.48f)),
-                        modifier = Modifier.then(if (expressive) Modifier.padding(vertical=3.dp)
-                            .clip(MaterialTheme.shapes.large).semantics { this.selected=selected } else Modifier)
-                            .clickable { associate(key,p.id); pkg = null })
-                }
+        val names = remember(apps) { apps.orEmpty().associate { it.pkg to it.name } }
+        val icon by produceState(icons.get(key),key) {
+            if (value == null) value = withContext(Dispatchers.IO) {
+                runCatching { ctx.packageManager.getApplicationIcon(key).toBitmap(108,108).asImageBitmap() }.getOrNull()
             }
         }
+        AppEditor(model,data,key,names,icon) { pkg=null }
     }
 }
 
 @Composable
+internal fun rememberRuleTime(links: Map<String,Link>): Long {
+    var now by remember(links) { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleResumeEffect(links) {
+        now = System.currentTimeMillis()
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(links,now) {
+        val next = links.values.map { it.pauseUntil }.filter { it > now }.minOrNull()
+        if (next != null) {
+            delay((next-System.currentTimeMillis()).coerceAtLeast(1))
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+@Composable
 internal fun AppRow(name: String, pkg: String, bitmap: ImageBitmap?, profile: Profile?, layer: Int?,
-                    linked: Boolean?, onToggle: (Boolean) -> Unit, choose: () -> Unit) {
+                    linked: Boolean?, onToggle: (Boolean) -> Unit,
+                    customized: Boolean = false, paused: Boolean = false, choose: () -> Unit) {
     val styled = expressive
     val assigned = linked != null || layer != null
     val accent = profile?.let { rgb(it.color) } ?: cs.primary
@@ -251,7 +242,10 @@ internal fun AppRow(name: String, pkg: String, bitmap: ImageBitmap?, profile: Pr
                 color=if (styled) hint else LocalContentColor.current)
             if (layer != null) Text(s(R.string.saturation)+" · "+layer+"%",
                 style=MaterialTheme.typography.labelLarge,color=if (styled) legible(cs.primary,fill) else cs.primary)
-            if (profile != null) Row(verticalAlignment=Alignment.CenterVertically,
+            if (linked != null && (customized || profile == null || paused))
+                Text(if (paused) s(R.string.rule_paused_item) else s(R.string.rule_customized),
+                    color=if (linked) legible(accent,fill) else hint,style=MaterialTheme.typography.labelLarge)
+            else if (profile != null) Row(verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                 Glyph(profile.symbol.icon,tint=legible(accent,fill,3f),modifier=Modifier.size(16.dp))
                 Text(profile.title(),Modifier.weight(1f,false),maxLines=if (styled) Int.MAX_VALUE else 1,

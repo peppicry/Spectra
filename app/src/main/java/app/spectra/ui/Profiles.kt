@@ -156,7 +156,9 @@ import kotlinx.coroutines.launch
         }
     }
     catalog.find(deleting)?.let { p ->
-        Confirm(s(R.string.delete_item), s(R.string.delete_question,p.title()), R.string.delete_item,
+        val bound = catalog.links.any { it.value.profile == p.id && !it.value.copy(profile=null).empty }
+        Confirm(s(R.string.delete_item), s(R.string.delete_question,p.title()) +
+            if (bound) " " + s(R.string.rule_detach) else "", R.string.delete_item,
             { deleting = null }) {
             val position = catalog.profiles.indexOf(p)
             val removed = catalog.links.filterValues { it.profile == p.id }
@@ -168,7 +170,9 @@ import kotlinx.coroutines.launch
                     model.profiles { c ->
                         if (c.find(p.id) != null) c else c.copy(
                             profiles = c.profiles.toMutableList().apply { add(position.coerceAtMost(size),p) },
-                            links = removed + c.links, standard = c.standard ?: catalog.standard?.takeIf { it == p.id },
+                            links = c.links + removed.filter { (pkg, old) ->
+                                c.links[pkg] == old.copy(profile=null).takeUnless { it.empty }
+                            }, standard = c.standard ?: catalog.standard?.takeIf { it == p.id },
                             last = c.last ?: catalog.last?.takeIf { it == p.id })
                     }
                 }

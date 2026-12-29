@@ -75,7 +75,7 @@ class Timetable(private val app: Spectra) {
     private fun idle(data: Records) = !app.controller.paused.value && !app.journal.hasPending &&
         data.prefs.access != Access.DEMO && !app.getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
         app.getSystemService(PowerManager::class.java).isInteractive &&
-        !(data.prefs.automation && data.catalog.links[focus]?.enabled == true)
+        !(data.prefs.automation && data.catalog.links[focus]?.active(System.currentTimeMillis()) == true)
 
     suspend fun evaluate() = serial.withLock {
         val data = app.repo.ready()

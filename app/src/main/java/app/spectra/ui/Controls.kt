@@ -81,7 +81,7 @@ fun PreciseDialog(title: String, value: Int, unit: Scale, dismiss: () -> Unit,
 }
 
 @Composable
-fun InlineValue(title: String, value: Int, unit: Scale, color: Color, onChange: (Int) -> Unit) {
+fun InlineValue(title: String, value: Int, unit: Scale, color: Color, max: Int = unit.max, onChange: (Int) -> Unit) {
     var edit by rememberSaveable { mutableStateOf(false) }
     val label = if (unit == Scale.FACTOR) factor(value) else value.toString() + unit.suffix
     val width = (68f * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
@@ -90,7 +90,7 @@ fun InlineValue(title: String, value: Int, unit: Scale, color: Color, onChange: 
         Text(label, color = color, maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(
             fontFeatureSettings = "tnum",textAlign = TextAlign.End))
     }
-    if (edit) PreciseDialog(title,value,unit,{ edit = false },confirm = onChange)
+    if (edit) PreciseDialog(title,value,unit,{ edit = false },max=max,confirm = onChange)
 }
 
 /** The thumb follows the gesture directly. Only an explicit reset animates the track. */

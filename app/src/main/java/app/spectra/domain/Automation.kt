@@ -1,7 +1,14 @@
 package app.spectra.domain
 
 data class Session(val baseline: Int, val owned: Int,
-    val beforeColors: Tuning = Tuning(), val ownedColors: Tuning = Tuning())
+    val beforeColors: Tuning = Tuning(), val ownedColors: Tuning = Tuning(),
+    val owner: String? = null, val inFlight: AppColors? = null) {
+    fun reconcile(actual: AppColors): Session? = when {
+        actual.value == owned && actual.tuning == ownedColors -> copy(inFlight=null)
+        actual == inFlight -> copy(owned=actual.value,ownedColors=actual.tuning,inFlight=null)
+        else -> null
+    }
+}
 data class Plan(val value: Int, val profile: String? = null, val done: Boolean = false)
 
 object Automation {

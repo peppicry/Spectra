@@ -162,6 +162,48 @@ object Json {
             tuning = if (has("tuning")) tuning(getJSONObject("tuning")) else null)
     }
 
+    fun link(rule: Link) = JSONObject().apply {
+        put("profile", rule.profile)
+        put("enabled", rule.enabled)
+        put("delayMs", rule.delayMs)
+        put("enterMs", rule.enterMs)
+        put("leaveMs", rule.leaveMs)
+        put("exit", rule.exit?.name)
+        put("lock", rule.lock?.name)
+        if (rule.rotate) put("rotate", true)
+        if (rule.pauseUntil > 0) put("pauseUntil", rule.pauseUntil)
+        rule.times?.let { put("day", it.day); put("night", it.night) }
+        if (rule.changes.isNotEmpty()) put("changes", JSONObject().apply {
+            rule.changes.forEach { (variant, fields) ->
+                put(variant.name, JSONObject().apply {
+                    fields.forEach { (key, value) -> put(key.name, value) }
+                })
+            }
+        })
+    }
+
+    fun link(obj: JSONObject): Link = with(obj) {
+        fun optional(key: String) = if (has(key)) integer(key,0..10_000) else null
+        val groups = if (has("changes")) getJSONObject("changes") else JSONObject()
+        val changes = groups.keys().asSequence().associate { name ->
+            val fields = groups.getJSONObject(name)
+            Variant.valueOf(name) to fields.keys().asSequence().associate { key ->
+                val p = Parameter.valueOf(key)
+                p to fields.integer(key,p.range)
+            }
+        }
+        val pause = if (has("pauseUntil")) {
+            val n = get("pauseUntil")
+            require(n is Long || n is Int)
+            (n as Number).toLong().also { require(it in 0..253402300799999L) }
+        } else 0L
+        Link(ref("profile")?.also { require(id.matches(it)) },bool("enabled"),changes,
+            optional("delayMs"),optional("enterMs"),optional("leaveMs"),
+            ref("exit")?.let(Exit::valueOf),ref("lock")?.let(Lock::valueOf),
+            if (has("day") || has("night")) DayTimes(integer("day",0..1439),integer("night",0..1439)) else null,
+            has("rotate") && bool("rotate"),pause)
+    }
+
     fun encode(c: Catalog) = JSONObject().apply {
         put("type", "spectra.profiles"); put("default", c.standard); put("last", c.last)
         put("profiles", JSONArray().apply {
@@ -173,7 +215,7 @@ object Json {
         })
         put("links", JSONObject().apply {
             c.links.forEach { (key, l) ->
-                put(key, JSONObject().put("profile", l.profile).put("enabled", l.enabled))
+                put(key, link(l))
             }
         })
     }.toString()
@@ -199,8 +241,7 @@ object Json {
         require(obj.length() <= 5000)
         val links = obj.keys().asSequence().associateWith { key ->
             require(key.length <= 255 && pkg.matches(key))
-            val l = obj.getJSONObject(key)
-            Link(l.text("profile").also { require(it in ids) }, l.bool("enabled"))
+            link(obj.getJSONObject(key)).also { require(!it.empty && (it.profile == null || it.profile in ids)) }
         }
         Catalog(profiles, links, ref("default")?.also { require(it in ids) },
             ref("last")?.also { require(it in ids) })

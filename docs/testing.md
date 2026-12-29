@@ -1,5 +1,50 @@
 # Spectra test results
 
+## 0.6.0
+
+Build 15 passed 154 unit tests. Lint reported 27 warnings, one suggestion and no errors. The release APK uses the same signing certificate and requests the same permissions as 0.5.4.
+
+The [app rule tests](../app/src/test/java/app/spectra/AppRuleTest.kt) cover inherited and explicit values, changes to a base profile, profile deletion, old links, backup round trips and conflicts between time and orientation. They also check direct app switches, lock and exit policies, pause expiry, ADB limits and interrupted transitions. The [display tests](../app/src/test/java/app/spectra/ColorPipelineTest.kt) use a simulated display to verify readback, rollback after approval, timeout and cancellation.
+
+The [editor tests](../app/src/androidTest/java/app/spectra/AppEditorTest.kt) exercise all three tabs, including saving without a profile, canceling a draft, resetting an app and revealing transition settings. We checked Classic and Expressive, Brazilian Portuguese, English and German, including German text at 155%. An early build hid the profile name when a rule was switched off. The corrected row passed the 400-app list test.
+
+The emulator exited partway through an earlier navigation run. On the final build, all six suites finished in a single session. All 50 Android tests passed. We also ran the five editor tests at 320 dp wide and on a large landscape display.
+
+An early build applied Monochrome through the ADB shell but failed to restore color on exit. Android reported global saturation as unavailable while returning the expected native RGB transform with a zero bottom row. The regression tests cover this format during a reduction and after reconnecting. They also check that Spectra rejects unowned changes and mismatched coefficients.
+
+### Signed update on an Android emulator
+
+We installed the signed APK over 0.5.4. The first install time, the Shizuku grant, the accessibility service and the Monochrome assignment for Clock survived the update. We checked the following results in SurfaceFlinger with Shizuku running as the ADB shell.
+
+| Action | Observed result |
+| --- | --- |
+| Open Clock, then return to the launcher or Spectra | Monochrome stayed on in Clock. Both exits restored the original matrix. |
+| Switch directly from Clock to YouTube with a custom rule and no profile | Saturation changed from 0.00 to 0.45. |
+| Rotate YouTube to landscape and back | Saturation changed to 0.23 and back to 0.45. Leaving restored 1.00. |
+| Change the time zone from GMT to Asia/Tokyo and back with Clock in focus | The day override of 0.59 gave way to the inherited night value of 0.00. Returning to GMT restored 0.59. |
+| Tap the global pause tile twice without leaving Clock | Saturation went from 0.59 to 1.00 and back to 0.59. |
+| Pause Clock for 15 minutes, open it and resume manually from the Apps list | Clock stayed at 1.00 during the pause. Reopening it after resuming applied 0.59 again. |
+| Switch quickly between both apps, ending in YouTube | The last app kept its setting of 0.45. |
+| Pull down the notification shade over Clock | Monochrome stayed on. |
+| Show Clock and Settings in split screen and move focus between the panes | The entire screen turned monochrome with Clock in focus, returned to 1.00 with Settings in focus and turned monochrome again when Clock regained focus. |
+| Disable the automatic rule and set **Only this app** to 0% for Clock | Android recorded the 0% request for Clock. The Clock pane was grayscale, Settings kept its colors and the global matrix stayed at 1.00. |
+| Turn the screen off and back on | The display returned to 1.00 while off and to Monochrome in Clock on wake. |
+| Stop the Shizuku server in Clock, return home and restart the server | Monochrome persisted while access was missing. Spectra restored the original matrix on the launcher after reconnecting. |
+| Reboot with a custom rule active | The launcher started at 1.00. After starting Shizuku again, Clock and YouTube retained their settings and both exits restored 1.00. |
+| Set YouTube to 0.00 without a profile | All 43 samples after application stayed monochrome. Returning home restored 1.00. |
+
+After the reboot, the emulator displayed a System UI timeout and a notification permission dialog. We waited for System UI, dismissed the permission request and took the YouTube readings after the app regained focus.
+
+### Signed update on a phone
+
+The in-place update from 0.5.4 kept the existing app assignments, Shizuku permission and running accessibility service. The installed APK matched the signed file byte for byte. With System access, we brought Free Fire MAX to the foreground three times without entering a match. All 137 samples after activation stayed monochrome. Returning to Spectra twice and to the launcher once restored all 16 entries of the original display matrix, including the existing dimming factor.
+
+Changing the game's draft to 1.17 saturation and 1.24 contrast updated the preview without changing the display matrix. Canceling and reopening the editor showed the inherited 0.00 saturation and 1.00 contrast again.
+
+We set Calculator to 0.83 saturation and 1.05 contrast without a base profile. Letting the first trial expire restored the starting matrix. Approving the next trial saved the rule and restored the screen before leaving Spectra. Switching from Calculator to Free Fire MAX and back reproduced each app's matrix, including the contrast offsets. Exiting restored the original screen. We removed the Calculator rule and checked the display again.
+
+The phone checks covered short foreground sessions with System access. We tested split screen, the server restart, the device reboot and YouTube on the emulator. We did not measure sustained frame rates, play a full match, test a physical root session or interrupt a write by cutting power. The display checks measure Android's reported transform, not light output from the panel.
+
 ## 0.5.4
 
 Build 14 passed 139 unit tests and 45 Android tests. During emulator startup, Android stopped four test runs before they began. One simulated swipe on the color wheel also left the previous color selected. All five suites passed on rerun with the original timeouts. Lint reported 27 warnings, one suggestion and no errors.

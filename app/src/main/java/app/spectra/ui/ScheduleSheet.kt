@@ -85,7 +85,7 @@ internal fun ScheduleSheet(model: MainModel, records: Records, close: () -> Unit
 }
 
 @Composable
-private fun ScheduleTimeDialog(minute: Int, close: () -> Unit, save: (Int) -> Unit) {
+internal fun ScheduleTimeDialog(minute: Int, close: () -> Unit, save: (Int) -> Unit) {
     val clock = rememberTimePickerState(minute/60,minute%60,
         android.text.format.DateFormat.is24HourFormat(LocalContext.current))
     val height = LocalWindowInfo.current.containerSize.height / LocalDensity.current.density

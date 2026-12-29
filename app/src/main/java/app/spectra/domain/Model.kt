@@ -37,7 +37,6 @@ fun defaults() = listOf(
     Profile("preset5", value = 0, symbol = Symbol.MONO, color = 0xA1A1AA)
 )
 
-data class Link(val profile: String, val enabled: Boolean = true)
 data class LabSettings(
     val levels: List<Int> = List(4) { 100 },
     val matrix: Boolean = false,
@@ -79,6 +78,8 @@ data class Catalog(
 ) {
     fun find(id: String?) = profiles.find { it.id == id }
     fun remove(id: String) = copy(
-        profiles = profiles.filterNot { it.id == id }, links = links.filterValues { it.profile != id },
+        profiles = profiles.filterNot { it.id == id },
+        links = links.mapValues { (_, rule) -> if (rule.profile == id) rule.copy(profile = null) else rule }
+            .filterValues { !it.empty },
         standard = standard?.takeUnless { it == id }, last = last?.takeUnless { it == id })
 }

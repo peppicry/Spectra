@@ -2,9 +2,9 @@
 
 **Run Shizuku with System permissions (UID 1000) for the full color editor and the 0.00–2.00 saturation range.** With the ADB shell, you can lower saturation and use the [Android filters](docs/display-controls.md) your phone supports.
 
-Spectra lets you adjust the colors of your whole screen or save a profile for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
+Spectra lets you adjust the colors of your screen and set different colors for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.5.4](https://github.com/peppicry/Spectra/releases/download/v0.5.4/Spectra-0.5.4-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.5.4) · [Test results](docs/testing.md#054)
+**[Download Spectra 0.6.0](https://github.com/peppicry/Spectra/releases/download/v0.6.0/Spectra-0.6.0-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.6.0) · [Test results](docs/testing.md#060)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -67,13 +67,25 @@ Keep Shizuku connected during a test. If Android stops Spectra or access drops, 
 
 When Shizuku runs as the ADB shell, look for **Home → Android filters**. Depending on your phone, you may see **Extra dim**, **Color inversion**, **Vividness**, **Adaptive color tone** and **Eye comfort shield**. These change Android settings and stay separate from your profiles. [Compare the two access methods](docs/display-controls.md).
 
+## Colors for one app
+
+Open **Apps** and tap the app you want to change. You can search by name or package, including preinstalled apps.
+
+- **Profiles** — Pick a starting profile or leave it blank. Tap **Save** if that’s all you need.
+- **Customize** — Adjust saturation, contrast, individual channels, white balance, brightness, shadows, highlights and filters. Hold the photo to compare. The sliders only change the photo. Spectra asks you to test new screen colors before using them automatically and restores your previous colors after the test.
+- **Automation** — Set a delay, transitions, lock and exit behavior, or a pause. Enable day and night or screen orientation to get separate controls in **Customize**. You can also copy another app’s settings.
+
+Changes apply to this app’s rule. If you change a shared profile later, the app picks up any changes to controls you left alone. Tap the reset arrow beside a control to follow the profile again. A switch in the app list lets you turn a rule off and keep its settings.
+
+**Only this app** is a separate Android control for reducing saturation in the app’s own windows. The other automatic adjustments change the whole screen while that app has focus. [How Spectra picks the active settings](docs/implementation.md#app-rules)
+
 ## Profiles and shortcuts
 
 - Turn on **Settings → Apply after restart** to bring back your last profile. If it’s gone, Spectra uses your default. After you unlock your phone, Spectra waits up to three minutes for access. Moving the slider or applying another profile cancels the wait.
 - In **Profiles**, edit any of the six presets or create your own. Star a profile to show it on the Home screen.
 - Select **Include screen colors** to save your color adjustments and filter with a profile. Existing saturation profiles leave your other display settings alone. Test imported colors in **Screen colors → Load profile colors** before using them automatically.
 - In **Apps**, tap an app. If Android offers **Only this app** for your connection, you can reduce saturation for that app’s windows without the accessibility service. Set it to 100% and tap **Apply** to clear the adjustment. Some devices expose this filter to the ADB shell while keeping it unavailable to System.
-- In **Apps**, assign a profile to an app. To switch automatically, turn on **Enable automation** and allow Spectra’s accessibility service. The profile stays active when a floating window appears over the app without taking focus. In split screen, the focused app’s profile affects both windows.
+- For automatic changes, turn on **Enable automation** in **Apps** and allow Spectra’s accessibility service. The focused app controls the whole screen, including both windows in split screen. An overlay that leaves focus with the same app keeps its colors.
 - Android can disable the accessibility service when you force stop Spectra. To restore it automatically, turn on **Automatically re-enable accessibility** in **Apps** while the service is running. The next time you open Spectra after Android reports a force stop, it tries to restore its own service through your authorized Shizuku or Root connection. This option is off by default. Turning off automation or disabling the service yourself clears it.
 - In **Settings**, choose what happens when you leave an app or lock the screen. You can also export profiles and settings to separate JSON files.
 - **Scheduled profiles** switches profiles daily at approximate local times. A manual adjustment takes priority until the next time slot. An app with an assigned profile takes priority over the schedule.

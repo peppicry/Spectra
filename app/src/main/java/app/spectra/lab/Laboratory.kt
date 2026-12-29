@@ -194,7 +194,7 @@ private val rgbTracks = listOf(Color(0xFFFF5252),Color(0xFF00E676),Color(0xFF448
         Text(title,if (wide) Modifier.width(88.dp) else Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium)
         if (wide) FactorSlider(title,value,tint,Modifier.weight(1f),reset,change=change)
-        InlineValue(title,value,Scale.FACTOR,cs.onSurface,change)
+        InlineValue(title,value,Scale.FACTOR,cs.onSurface,onChange=change)
     }
     if (!wide) FactorSlider(title,value,tint,Modifier.fillMaxWidth(),reset,change=change)
 }

@@ -225,6 +225,7 @@ class FlowsTest {
         rule.waitUntil(10000) { rule.onAllNodes(match).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(match).performClick()
         find(R.string.preset2).performClick()
+        tag("primaryFooter").performClick()
         rule.waitUntil(8000) { app.repo.state.value.catalog.links["app.spectra"]?.profile == "preset2" }
         open("HOME")
         open("APPS")

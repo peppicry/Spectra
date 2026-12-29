@@ -1,0 +1,1 @@
+Set colors for each app, with or without a profile. Choose different settings for day, night, portrait and landscape. Set transitions, pause an app or copy its settings to another app.

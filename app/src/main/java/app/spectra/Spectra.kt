@@ -135,11 +135,11 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     fun preview(tuning: Tuning) = startPreview { app.controller.preview(tuning) }
     fun previewMix(tuning: Tuning,value: Int,reference: Adjustment) =
         startPreview { app.controller.preview(tuning,value,reference) }
-    fun endTrial(keep: Boolean): Job {
+    fun endTrial(keep: Boolean, restoreAfterApproval: Boolean = false): Job {
         val write = previewJob
         return app.launchIO {
             write?.join()
-            if (!app.controller.endTrial(keep)) notices.tryEmit(problemMessage(display.value.issue))
+            if (!app.controller.endTrial(keep,restoreAfterApproval)) notices.tryEmit(problemMessage(display.value.issue))
         }
     }
     fun cancelTrialOnStop() {

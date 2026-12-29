@@ -168,8 +168,8 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         val raw = MatrixReader.raw(text)
         val pending = journal.pendingChange
         val saved = pending?.identify(raw) ?: journal.owned
-        if (saved != null && saved.matches(raw) && gain == saved.base.dim &&
-            info?.active == (saved.percent < 100) && (!saved.androidInversion || native?.inverted == true)) {
+        if (saved != null && gain == saved.base.dim &&
+            info?.confirms(saved,raw) == true && (!saved.androidInversion || native?.inverted == true)) {
             update(saved,info)
             return Reading(saved.factor,Problem.NONE)
         }
@@ -257,10 +257,10 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             delay(if (it == 0) 180 else 360)
             val info = report()
             val gain = dim(info)
-            if (gain != null && info?.active == (reference.percent < 100) &&
-                (info.strength != -1) == target.enabled) {
+            if (gain != null && info != null && (info.strength != -1) == target.enabled) {
                 val next = reference.copy(base=reference.base.copy(dim=gain),androidInversion=target.inverted)
-                if (next.matches(MatrixReader.raw(port.query(ColorRequest.Screen)))) {
+                val raw = MatrixReader.raw(port.query(ColorRequest.Screen))
+                if (info.confirms(next,raw)) {
                     if (checkLegibility && !next.readable()) throw ColorFailure(Problem.UNSAFE)
                     journal.owned = next.takeIf { it.modified }
                     update(next,info)

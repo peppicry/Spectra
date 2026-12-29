@@ -84,6 +84,28 @@ Spectra checks again after 160 ms if an app appears to have lost focus or the ac
 
 When leaving an app, Spectra checks whether the current value still matches what it applied. If another tool changed the setting, Spectra leaves that change alone. A lost connection can delay restoration until access returns.
 
+## App rules
+
+Each package has one optional [link](../app/src/main/java/app/spectra/domain/AppRule.kt). Older backups containing only a profile ID and an enabled flag still load. The profile backup also carries each app’s overrides, times, pause deadline and automation choices. Screen test approvals stay on the device. Deleting a profile detaches its links and keeps any independent settings. A link with nothing left is removed.
+
+The [planner](../app/src/main/java/app/spectra/system/AppAutomation.kt) resolves each field independently, from lowest to highest priority.
+
+1. Start with the display snapshot taken before the first app took focus.
+2. Read the current base profile, if any. A saturation-only profile inherits the snapshot’s other colors.
+3. Apply the app’s own values. An explicit neutral value replaces the inherited value.
+4. Apply the current local day or night values. The start minute belongs to the new period. Times may cross midnight.
+5. Apply portrait or landscape values. Missing fields keep the value from the previous step.
+
+Global pause suspends automation, including any queued transitions. A disabled or paused rule has no claim on the screen. On lock, the outgoing app’s lock policy takes precedence over the global setting. On a direct switch, the incoming app uses the original snapshot and its own entry transition. On exit to an unconfigured app, an active daily schedule takes priority, followed by the app’s exit policy or the global default.
+
+Window changes invalidate pending work. A single timer tracks the focused rule’s next time boundary or pause expiry. Clock, time zone and orientation changes can also trigger a new decision. Transitions use at most six absolute steps spaced according to measured write latency. A slow connection can reduce a transition to a single verified change. Filters that cannot blend switch at the endpoint.
+
+Spectra records the old and intended values before a write, then commits the observed result. A new focus event waits for that check. After a restart a matching checkpoint lets Spectra recover ownership. A conflicting reading ends the session without restoring over someone else’s changes. Every new matrix needs a local approval and a readability check. Review uses the existing temporary test and rolls the display back before saving.
+
+The native [Android layer control](https://android.googlesource.com/platform/frameworks/base/+/d89039534ac6/services/core/java/com/android/server/display/color/ColorDisplayShellCommand.java) accepts 0–100% saturation for one package. Spectra only offers it when the active connection exposes it. It is independent of the focus rule. All other adjustments operate on the display. The ADB route keeps supported reductions and ignores unavailable matrix settings without deleting them. A requested saturation beyond the measured range is skipped.
+
+Android’s [global saturation controller](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/display/color/GlobalSaturationTintController.java) starts with a zero-filled matrix. Reducing saturation writes the RGB block. Restoring 100% sets the identity matrix. This leaves the last coefficient at zero on some first reductions and one on subsequent reductions. Spectra accepts both forms for a recorded reduction if all other coefficients and the dimming gain match. A missing capability report alone cannot establish ownership, and an explicit contradictory status still prevents a match.
+
 ## Color controls
 
 The [color picker](../app/src/main/java/app/spectra/ui/ColorPicker.kt) uses HSL for the wheel and all three sliders. It keeps the floating-point selection alongside the RGB value so repeated edits don’t accumulate rounding errors. Grays retain the previous hue. The HEX swatch shows the chosen RGB value even when the theme needs a lighter or darker tone for text.

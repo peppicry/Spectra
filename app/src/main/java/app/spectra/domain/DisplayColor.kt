@@ -96,7 +96,11 @@ data class Composition(val base: DisplayBase, val tuning: Tuning = Tuning(), val
     fun matches(raw: List<Double>?): Boolean {
         if (raw?.size != 16) return false
         val want = expected()
-        return want.indices.all { abs(want[it] - raw[it]) <= .00056 }
+        // Android's native saturation filter can emit a zero bottom row. Only a
+        // known reduction can match that form. Keep every RGB and offset check.
+        return want.indices.all {
+            (it == 15 && percent < 100 && raw[it] == 0.0) || abs(want[it] - raw[it]) <= .00056
+        }
     }
 }
 
@@ -116,7 +120,12 @@ object RelativeSaturation {
     }
 }
 
-data class TintReport(val active: Boolean?, val strength: Int?, val layers: Map<String,Int>) {
+data class TintReport(val active: Boolean?, val strength: Int?, val layers: Map<String,Int>,
+                      val globalUnavailable: Boolean = false) {
+    /** An unavailable status contributes no evidence. An explicit contradiction still vetoes a match. */
+    fun confirms(expected: Composition, raw: List<Double>?) =
+        (globalUnavailable || active == (expected.percent < 100)) && expected.matches(raw)
+
     companion object {
         const val OWNER = "app.spectra"
         val packageName = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*")
@@ -158,7 +167,7 @@ data class TintReport(val active: Boolean?, val strength: Int?, val layers: Map<
                     }
                 }
             }
-            return TintReport(active(global), level, layers)
+            return TintReport(active(global),level,layers,global.singleOrNull() == "Not available")
         }
     }
 }

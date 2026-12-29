@@ -80,6 +80,8 @@ class Repository(private val context: Context, scope: CoroutineScope) {
         }
     }
     private val autoBase = intPreferencesKey("auto_base")
+    private val autoOwner = stringPreferencesKey("auto_owner")
+    private val pendingStep = stringPreferencesKey("auto_step")
     private val autoOwned = intPreferencesKey("auto_owned")
     private val beforeColors = stringPreferencesKey("auto_before_colors")
     private val ownedColors = stringPreferencesKey("auto_owned_colors")
@@ -88,10 +90,17 @@ class Repository(private val context: Context, scope: CoroutineScope) {
         val d = db.data.first()
         return Session(d[autoBase] ?: return null, d[autoOwned] ?: return null,
             d[beforeColors]?.let { Json.tuning(org.json.JSONObject(it)) } ?: Tuning(),
-            d[ownedColors]?.let { Json.tuning(org.json.JSONObject(it)) } ?: Tuning())
+            d[ownedColors]?.let { Json.tuning(org.json.JSONObject(it)) } ?: Tuning(), d[autoOwner],
+            d[pendingStep]?.let {
+                val obj = org.json.JSONObject(it)
+                AppColors(obj.getInt("value"),Json.tuning(obj))
+            })
     }
     suspend fun session(s: Session?) {
         db.edit {
+            if (s?.owner == null) it.remove(autoOwner) else it[autoOwner] = s.owner
+            if (s?.inFlight == null) it.remove(pendingStep)
+            else it[pendingStep] = Json.tuning(s.inFlight.tuning).put("value",s.inFlight.value).toString()
             if (s == null) {
                 it.remove(autoBase); it.remove(autoOwned); it.remove(beforeColors); it.remove(ownedColors)
             } else {
@@ -101,10 +110,14 @@ class Repository(private val context: Context, scope: CoroutineScope) {
             }
         }
     }
+    // Transition checkpoints share this store. Decode the catalog only when the user data changes.
+    private data class Payload(val options: String?, val profiles: String?, val original: Int?, val schedule: String?)
     private val reader = RecordReader(db.data.map { data ->
-        Records(data[options]?.let(Json::preferences) ?: Preferences(),
-            data[collection]?.let(Json::catalog) ?: Catalog(), data[captured], true,
-            schedule=schedule(data[slots]))
+        Payload(data[options],data[collection],data[captured],data[slots])
+    }.distinctUntilChanged().map { data ->
+        Records(data.options?.let(Json::preferences) ?: Preferences(),
+            data.profiles?.let(Json::catalog) ?: Catalog(), data.original, true,
+            schedule=schedule(data.schedule))
     }.flowOn(Dispatchers.IO),scope)
     val state = reader.state
 
@@ -135,7 +148,7 @@ class Repository(private val context: Context, scope: CoroutineScope) {
                 while (true) {
                     val count = input.read(block)
                     if (count < 0) break
-                    require(out.size() + count <= 2_097_152)
+                    require(out.size() + count <= if (profiles) 16_777_216 else 2_097_152)
                     out.write(block, 0, count)
                 }
                 out.toString("UTF-8")

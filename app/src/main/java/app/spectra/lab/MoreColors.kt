@@ -83,7 +83,7 @@ internal fun MoreColors(e: ColorEdits, change: (ColorEdits) -> Unit) {
 }
 
 @Composable
-private fun EffectPicker(current: Effect, choose: (Effect) -> Unit) {
+internal fun EffectPicker(current: Effect, choose: (Effect) -> Unit) {
     if (!expressive) {
         val pulse = feedback()
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -133,13 +133,15 @@ private fun EffectPicker(current: Effect, choose: (Effect) -> Unit) {
 }
 
 @Composable
-private fun Group(title: Int, detail: String, changed: Boolean, expanded: Boolean, toggle: () -> Unit,
+internal fun Group(title: Int, detail: String, changed: Boolean, expanded: Boolean, toggle: () -> Unit,
                   content: @Composable ColumnScope.() -> Unit) {
     val state = s(if (expanded) R.string.section_open else R.string.section_closed)
     val facet = when (title) {
         R.string.edit_color -> Facet.LAB
         R.string.edit_light -> Facet.UPDATES
         R.string.rgb_points -> Facet.GENERAL
+        R.string.rgb -> Facet.ACCESS
+        R.string.rule_levels -> Facet.PALETTE
         else -> Facet.DIAGNOSTICS
     }
     val tint = if (expressive) tones(facet) else null
@@ -157,6 +159,8 @@ private fun Group(title: Int, detail: String, changed: Boolean, expanded: Boolea
                     R.string.edit_color -> R.drawable.ic_palette
                     R.string.edit_light -> R.drawable.ic_contrast
                     R.string.rgb_points -> R.drawable.ic_tune
+                    R.string.rgb -> R.drawable.ic_palette
+                    R.string.rule_levels -> R.drawable.ic_contrast
                     else -> R.drawable.ic_filter_b_and_w
                 },facet,36,expanded || changed)
                 Spacer(Modifier.width(10.dp))
@@ -164,7 +168,7 @@ private fun Group(title: Int, detail: String, changed: Boolean, expanded: Boolea
             Column(Modifier.weight(1f)) {
                 Text(s(title),style=MaterialTheme.typography.titleMedium,color=tint?.text ?: LocalContentColor.current)
                 val hint = if (changed) cs.primary else cs.onSurfaceVariant
-                Text(detail,style=detailStyle,color=if (expressive) legible(hint,background) else hint)
+                if (detail.isNotEmpty()) Text(detail,style=detailStyle,color=if (expressive) legible(hint,background) else hint)
             }
             Glyph(R.drawable.ic_expand_more,tint=if (tint!=null) tint.accent
                 else if (expanded) cs.primary else cs.onSurfaceVariant,modifier=Modifier.rotate(expansionAngle(expanded)))
@@ -195,7 +199,8 @@ private fun ResetSection(enabled: Boolean, reset: () -> Unit) {
 }
 
 @Composable
-internal fun Adjustment(title: Int, n: Int, scale: Scale, change: (Int) -> Unit) {
+internal fun Adjustment(title: Int, n: Int, scale: Scale, reset: (@Composable () -> Unit)? = null,
+                        change: (Int) -> Unit) {
     val span = scale.max - scale.min
     val position = (n - scale.min).toFloat()/span
     val accent = cs.primary
@@ -222,7 +227,7 @@ internal fun Adjustment(title: Int, n: Int, scale: Scale, change: (Int) -> Unit)
     val knob = lerp(stops[index],stops[index+1],point-index)
     val valueColor = if (expressive && title == R.string.effect_amount)
         legible(accent,tones(Facet.DIAGNOSTICS).surface) else accent
-    ColorAxis(title,scale,position,brush,knob,valueColor) { fraction ->
+    ColorAxis(title,scale,position,brush,knob,valueColor,reset) { fraction ->
         val v = (fraction*span).roundToInt()+scale.min
         if (v != n) change(v)
     }
@@ -237,6 +242,6 @@ internal fun Adjustment(title: Int, n: Int, scale: Scale, change: (Int) -> Unit)
         R.string.extra_dim -> R.string.dim_help
         else -> null
     }
-    if (hint != null) Text(s(hint),Modifier.fillMaxWidth().padding(bottom=6.dp),
+    if (hint != null && reset == null) Text(s(hint),Modifier.fillMaxWidth().padding(bottom=6.dp),
         style=detailStyle,color=cs.onSurfaceVariant)
 }
