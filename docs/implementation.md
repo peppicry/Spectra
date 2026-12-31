@@ -48,7 +48,7 @@ Spectra estimates whether the confirmation controls will stay legible by samplin
 
 ### After a restart
 
-If **Apply after restart** is on, a [one-time job](../app/src/main/java/app/spectra/system/BootProfileJob.kt) waits for access for up to three minutes after Spectra receives the boot broadcast. The Shizuku connection callback wakes it up. A few spaced checks cover missed callbacks. Spectra reads the current value, applies the last profile or the default, then checks the result. It skips the write when the screen already matches. A new adjustment or an automatic profile switch takes priority.
+If **Apply after restart** is on, a [one-time job](../app/src/main/java/app/spectra/system/BootProfileJob.kt) waits for access for up to three minutes after Spectra receives the boot broadcast. The Shizuku connection callback wakes it up. A few spaced checks cover missed callbacks. Spectra reads the current value, applies the selected startup profile, then checks the result. The choices are last applied, last chosen manually and default. Manual selections and automatic applications update separate references, so an app rule can never replace the last manual choice. The manual option falls back to the default until a manual choice exists. A daily schedule takes priority at startup. It skips the write when the screen already matches. A new adjustment or an automatic profile switch takes priority.
 
 ### Interrupted changes
 
@@ -71,6 +71,8 @@ When Android is already applying saturation, the preview uses the ratio between 
 ## App profiles
 
 The optional [accessibility service](../app/src/main/java/app/spectra/system/FocusService.kt) uses window change events to trigger a [focus check](../app/src/main/java/app/spectra/system/WindowFocus.kt). Window content retrieval is [disabled](../app/src/main/res/xml/focus.xml). There’s no polling loop.
+
+Spectra asks for immediate delivery because [Android can replace a pending event with a later one of the same type](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java#1770). A keyboard closing during launch can otherwise obscure an activity change. Spectra filters keyboard and dialog events first, then groups launch events by package and display. The first event starts the configured wait. A different app or display cancels the pending work. The activity owner still determines which rule runs.
 
 [Automatic recovery](../app/src/main/java/app/spectra/system/AccessibilityRecovery.kt) is a separate choice stored on this device. You can enable it only while automation and the accessibility service are active. Turning off automation or disconnecting the accessibility service clears that choice. Backups cannot turn it on.
 
@@ -96,11 +98,15 @@ The [planner](../app/src/main/java/app/spectra/system/AppAutomation.kt) resolves
 4. Apply the current local day or night values. The start minute belongs to the new period. Times may cross midnight.
 5. Apply portrait or landscape values. Missing fields keep the value from the previous step.
 
-Global pause suspends automation, including any queued transitions. A disabled or paused rule has no claim on the screen. On lock, the outgoing app’s lock policy takes precedence over the global setting. On a direct switch, the incoming app uses the original snapshot and its own entry transition. On exit to an unconfigured app, an active daily schedule takes priority, followed by the app’s exit policy or the global default.
+Global pause suspends automation, including any queued transitions. A disabled or paused rule supplies neither a delay nor an exit, lock or transition override. On lock, the outgoing app’s active rule takes precedence over the global setting. On a direct switch, the incoming app uses the original snapshot and its own entry transition. On exit to an unconfigured app, an active daily schedule takes priority, followed by the app’s exit policy or the global default. A focused rule outside the current connection’s capabilities cannot block the schedule. The last rule outcome and saturation reading are held in memory without an app identifier.
 
 Window changes invalidate pending work. A single timer tracks the focused rule’s next time boundary or pause expiry. Clock, time zone and orientation changes can also trigger a new decision. Transitions use at most six absolute steps spaced according to measured write latency. A slow connection can reduce a transition to a single verified change. Filters that cannot blend switch at the endpoint.
 
-Spectra records the old and intended values before a write, then commits the observed result. A new focus event waits for that check. After a restart a matching checkpoint lets Spectra recover ownership. A conflicting reading ends the session without restoring over someone else’s changes. Every new matrix needs a local approval and a readability check. Review uses the existing temporary test and rolls the display back before saving.
+Before each write, Spectra records the old and intended values, the incoming owner and whether the step ends the session. A new focus event waits for readback. On restart the observed value determines which owner’s policy to use. A conflicting reading ends the session without overwriting an outside change.
+
+A new endpoint needs local approval and a readability check. Review uses the temporary test and restores the display before saving. Only bounded interpolation between approved endpoints can use an intermediate matrix without separate approval. Each step still passes readability and ownership checks. Resuming a paused transition rechecks the restored display and replans from the current foreground app. It never approves the intermediate matrix.
+
+Deleting a profile removes its links to apps and scheduled times in the same DataStore transaction. Undo restores those references if they are still free. Importing profiles retains local times for profile IDs that still exist. Each unmatched time requires an explicit reassignment or removal. If the schedule changes during review, the import aborts before replacing the catalog. The scheduler and display recovery use distinct Android job IDs.
 
 The native [Android layer control](https://android.googlesource.com/platform/frameworks/base/+/d89039534ac6/services/core/java/com/android/server/display/color/ColorDisplayShellCommand.java) accepts 0–100% saturation for one package. Spectra only offers it when the active connection exposes it. It is independent of the focus rule. All other adjustments operate on the display. The ADB route keeps supported reductions and ignores unavailable matrix settings without deleting them. A requested saturation beyond the measured range is skipped.
 

@@ -31,6 +31,9 @@ class DisplayController(
     private val profileColors: (String) -> Tuning? = { null },
     private val cancelBoot: () -> Unit = {},
     private val manualChange: () -> Unit = {},
+    private val onAutoApplied: suspend (String) -> Unit = onApplied,
+    private val onHistoryFailure: () -> Unit = {},
+    private val onResumeFade: suspend (Adjustment, Adjustment) -> Unit = { _,_ -> },
     private val factory: (Access) -> Transport = {
         when (it) {
             Access.ROOT -> RootAccess()
@@ -275,7 +278,10 @@ class DisplayController(
                 val same = prior.connection.method == found.method && prior.connection.uid == found.uid
                 val keep = same && found.colors.tuning == prior.colors.tuning &&
                     (found.local || found.read.value != null && found.read.value == old.confirmed)
-                val status = if (keep && found.online) found.copy(write = prior.connection.write) else found
+                // A new connection can read successfully after a refused command. Never
+                // report the refusal as a property of that new session, or infer write access.
+                val resetFailure = !serviceEvent && prior.connection.write == Write.REFUSED && found.online && found.usable
+                val status = if (keep && found.online && !resetFailure) found.copy(write = prior.connection.write) else found
                 val draft = old.selected != prior.selected || same && old.selected != prior.current &&
                     (prior.current != null || old.selected != 100)
                 DisplayState(status, selected = status.colors.snap(if (draft) old.selected else found.read.value ?: old.selected),
@@ -283,8 +289,8 @@ class DisplayController(
                     active = old.active.takeIf { keep }, requested = old.requested.takeIf { same },
                     uncertain = old.uncertain.takeIf { same && found.read.value == null },
                     checkedAt = System.currentTimeMillis(),
-                    saturationWrite = if (same && found.online) old.saturationWrite else Write.UNKNOWN,
-                    previousRestore = if (same && found.online) old.previousRestore else Write.UNKNOWN)
+                    saturationWrite = if (same && found.online && !resetFailure) old.saturationWrite else Write.UNKNOWN,
+                    previousRestore = if (same && found.online && !resetFailure) old.previousRestore else Write.UNKNOWN)
             }
             record(when {
                 found.online && found.sessionRenewed -> EventKind.SESSION_RENEWED
@@ -352,7 +358,10 @@ class DisplayController(
             }
             val target = colors.snap(value)
             changes.update { it.copy(selected = target) }
-            perform(target,profile,epoch,null,expected,tuning ?: profile?.let(profileColors),expectedColors,
+            val requested = tuning ?: profile?.let(profileColors)
+            val actualTuning = if (profile != null && tuning == null && colors.relative && !colors.matrix)
+                colors.tuning else requested?.effective()
+            perform(target,profile,epoch,null,expected,actualTuning,expectedColors,
                 automatic=automatic,guard=guard,fade=fade)
         }
     }
@@ -369,7 +378,7 @@ class DisplayController(
             // Once sent, finish verification and any rollback even if Android stops the job.
             withContext(NonCancellable) {
                 perform(current.colors.snap(profile.value), profile.id, epoch, null, expected = current.identified,
-                    tuning = profile.tuning, expectedColors = current.colors.tuning,
+                    tuning = current.colors.profileTuning(profile), expectedColors = current.colors.tuning,
                     bootPending = { job.isActive && valid() })
             }
         } finally {
@@ -447,7 +456,6 @@ class DisplayController(
             if (generation.get() != epoch) return false
             val success = link.local || (actual.value == value &&
                 (!adjust || pipeline?.status?.tuning == tuning))
-            if (success && profile != null) onApplied(profile)
             if (success && !link.local && (changed || adjust)) receipts?.last = Adjustment.from(checked)
             if (success && !automatic && bootPending == null && !link.local && pausing == null) manualChange()
             if (success && adjust) {
@@ -474,6 +482,14 @@ class DisplayController(
                 previous = (baseline ?: before.value)?.takeIf { v -> success && v != value } ?: old.previous,
                 active = profile.takeIf { success }, issue = issue) }
             writeEvidence(status)
+            if (success && profile != null) {
+                // Screen verification and its recovery record have already completed.
+                // A failed history update must never disconnect the transport or replay the write.
+                try {
+                    if (automatic || bootPending != null) onAutoApplied(profile) else onApplied(profile)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { onHistoryFailure() }
+            }
             if (profile != null && success && expected != null && bootPending == null) record(EventKind.AUTOMATION)
             if (!success) stopRealtime()
             return success
@@ -537,6 +553,17 @@ class DisplayController(
         }
         if (stamp == null || !link.usable) return@withLock PauseResult.FAILED
         if (previous != null && stamp != previous.restored) return@withLock finish(PauseResult.CHANGED)
+        val prior = previous?.before
+        if (prior != null && journal?.approved(prior.tuning) == false) {
+            // A frame between two approved endpoints is only valid inside that fade.
+            // Recheck ownership, then let FocusService plan from the live foreground app.
+            val fresh = link.observed(safely { transport.read() } ?: return@withLock PauseResult.FAILED)
+            if (generation.get() != epoch || fresh.read.value == null) return@withLock PauseResult.FAILED
+            changes.update { it.copy(connection=fresh) }
+            if (Adjustment.from(fresh) != stamp) return@withLock finish(PauseResult.CHANGED)
+            onResumeFade(prior,stamp)
+            return@withLock finish(PauseResult.RESUMED)
+        }
         val target = previous?.before?.value ?: original ?: stamp.value
         val tuning = previous?.before?.tuning ?: Tuning()
         if (link.colors.snap(target) != target || target > (link.colors.shellMax ?: 200))
@@ -611,11 +638,12 @@ class DisplayController(
             val target = saturation ?: read.value
             if (saturation != null && (trialOrigin != null || reference == null ||
                     reference != Adjustment.from(state.value.connection.observed(read)))) throw ColorFailure(Problem.EXTERNAL)
-            surface.beginChange(tuning,target,trial=true)
+            val effective = tuning.effective()
+            surface.beginChange(effective,target,trial=true)
             try {
-                surface.setTuning(tuning)
+                surface.setTuning(effective)
                 if (target != read.value) surface.send(target)
-                if (surface.read().value != target || surface.status.tuning != tuning)
+                if (surface.read().value != target || surface.status.tuning != effective)
                     throw ColorFailure(Problem.MISMATCH)
             } catch (e: Exception) {
                 withContext(NonCancellable) { safely { surface.rollback() } }

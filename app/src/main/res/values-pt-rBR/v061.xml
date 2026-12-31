@@ -1,0 +1,27 @@
+<resources>
+    <string name="removed_schedule_count">Horários que serão removidos · %1$d</string>
+    <string name="import_schedule_warning">Substituir perfis e regras dos apps? Os horários dos perfis correspondentes serão mantidos.</string>
+    <string name="startup_source">Perfil ao iniciar</string>
+    <string name="startup_manual">Último escolhido manualmente</string>
+    <string name="startup_last">Último aplicado</string>
+    <string name="history_failed">Cores aplicadas. Não foi possível salvar o último perfil.</string>
+    <string name="no_eligible_profile">Nenhum perfil disponível nesta conexão.</string>
+    <string name="update_not_ready">O download ainda não está disponível.</string>
+    <string name="update_storage_wait">Confira os dados salvos e tente novamente.</string>
+    <string name="profile_full">Limite de perfis atingido. Remova um perfil para adicionar outro.</string>
+    <string name="rules_full">Remova uma regra de app para salvar outra.</string>
+    <string name="startup_schedule">Os horários têm prioridade.</string>
+    <string name="startup_fallback">Usa o perfil padrão se não houver uma escolha manual.</string>
+    <string name="decision_last">Última regra · Leitura %1$s</string>
+    <string name="decision_access">Confira a conexão e a leitura da tela.</string>
+    <string name="decision_unconfirmed">Cores sem confirmação</string>
+    <string name="decision_applied">Cores aplicadas e verificadas</string>
+    <string name="decision_matched">As cores já estavam ajustadas</string>
+    <string name="decision_failed">Falha ao aplicar as cores</string>
+    <string name="automation_held">O Spectra está em pausa.</string>
+    <string name="rule_check_variant">Confirme as cores de %1$s.</string>
+    <string name="import_choose">Selecionar perfil</string>
+    <string name="import_replace">Manter horário com</string>
+    <string name="import_kept">Horários mantidos · %1$d</string>
+    <string name="write_retry">O último ajuste falhou. Toque em Reconectar para verificar o acesso.</string>
+</resources>

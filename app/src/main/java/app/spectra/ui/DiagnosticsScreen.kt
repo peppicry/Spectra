@@ -130,6 +130,8 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
     val display by model.display.collectAsStateWithLifecycle()
     val events by model.app.controller.events.collectAsStateWithLifecycle()
     val focus by FocusService.connected.collectAsStateWithLifecycle()
+    val decision by model.app.lastRule.collectAsStateWithLifecycle()
+    val paused by model.app.controller.paused.collectAsStateWithLifecycle()
     val c = display.connection
     val busy = c.busy || display.inspecting
     val adjusting = display.applying || display.trialSeconds > 0
@@ -233,6 +235,7 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
                         R.string.filter.takeIf { checks.read == Check.INCONCLUSIVE },
                         R.string.unreadable.takeIf { checks.read == Check.FAILED },
                         R.string.shell_hint.takeIf { c.colors.relative },
+                        R.string.automation_held.takeIf { paused },
                         R.string.diag_auto_off.takeIf { !records.prefs.automation },
                         R.string.service_required.takeIf { records.prefs.automation && !focus })
                     hints.forEach { Text(s(it),style=MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant) }
@@ -253,7 +256,21 @@ fun DiagnosticsScreen(model: MainModel, records: Records, back: () -> Unit) {
                 }
                 InfoCard(s(R.string.diag_recent),R.drawable.ic_restart_alt,expandable=true) {
                     Text(s(R.string.diag_events_note),style=MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
-                    if (events.isEmpty()) Text(s(R.string.diag_empty))
+                    decision?.let { last ->
+                        val note = when (last.result) {
+                            RuleResult.LIMIT -> s(R.string.rule_over_limit,number(last.limit))
+                            RuleResult.UNAVAILABLE -> s(R.string.decision_access)
+                            RuleResult.UNCONFIRMED -> s(R.string.decision_unconfirmed)
+                            RuleResult.UNSAFE -> s(R.string.rule_unsafe)
+                            RuleResult.PAUSED -> s(R.string.rule_paused)
+                            RuleResult.APPLIED -> s(R.string.decision_applied)
+                            RuleResult.MATCHED -> s(R.string.decision_matched)
+                            RuleResult.FAILED -> s(R.string.decision_failed)
+                        }
+                        Text(s(R.string.decision_last,number(last.reading)),style=MaterialTheme.typography.titleSmall)
+                        Text(note,style=detailStyle,color=cs.onSurfaceVariant)
+                    }
+                    if (events.isEmpty() && decision == null) Text(s(R.string.diag_empty))
                     events.forEach { EventItem(it,clock) }
                 }
                 val reportTitle = "Spectra — $title"

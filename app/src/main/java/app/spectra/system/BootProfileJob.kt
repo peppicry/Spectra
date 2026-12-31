@@ -15,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
-private const val JOB = 52212
+private const val JOB = Jobs.BOOT
 private const val EXPIRES = "expires"
 private const val PROFILE = "profile"
 private const val MODE = "access"

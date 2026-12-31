@@ -1,0 +1,27 @@
+<resources>
+    <string name="removed_schedule_count">Scheduled times to remove · %1$d</string>
+    <string name="import_schedule_warning">Replace profiles and app rules? Scheduled times are kept for matching profiles.</string>
+    <string name="startup_source">Profile on startup</string>
+    <string name="startup_manual">Last chosen manually</string>
+    <string name="startup_last">Last applied</string>
+    <string name="history_failed">Colors applied. Could not save the last profile.</string>
+    <string name="no_eligible_profile">No profile is available with this connection.</string>
+    <string name="update_not_ready">The download is not available yet.</string>
+    <string name="update_storage_wait">Check your saved settings and try again.</string>
+    <string name="profile_full">Profile limit reached. Remove a profile before adding another.</string>
+    <string name="rules_full">Remove an app rule before saving a new one.</string>
+    <string name="startup_schedule">The schedule takes priority.</string>
+    <string name="startup_fallback">Uses the default profile if there is no manual selection.</string>
+    <string name="decision_last">Last app rule · Reading %1$s</string>
+    <string name="decision_access">Check the connection and screen reading.</string>
+    <string name="decision_unconfirmed">Colors not confirmed</string>
+    <string name="decision_applied">Applied and verified</string>
+    <string name="decision_matched">Colors already match</string>
+    <string name="decision_failed">Could not apply the colors</string>
+    <string name="automation_held">Spectra is paused.</string>
+    <string name="rule_check_variant">Confirm colors for %1$s.</string>
+    <string name="import_choose">Choose a profile</string>
+    <string name="import_replace">Keep this time with</string>
+    <string name="import_kept">Matching times kept · %1$d</string>
+    <string name="write_retry">The last change failed. Tap Reconnect to check access again.</string>
+</resources>

@@ -1,0 +1,1 @@
+Choose which profile Spectra uses at startup. App rules now work more reliably when a game opens or the keyboard closes. Switching tabs is faster. New installs start in Expressive. Updates keep your current layout.

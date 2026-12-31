@@ -4,6 +4,7 @@ import app.spectra.data.Records
 import app.spectra.domain.Access
 import app.spectra.domain.Problem
 import app.spectra.domain.Profile
+import app.spectra.domain.StartupChoice
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -11,14 +12,23 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val BOOT_WINDOW_MS = 180_000L
 
+private fun Records.preferredProfile() = when (prefs.startupChoice) {
+    StartupChoice.LAST -> catalog.find(catalog.last)
+    StartupChoice.MANUAL -> catalog.find(catalog.manual) ?: catalog.find(catalog.standard)
+    StartupChoice.STANDARD -> catalog.find(catalog.standard)
+}
+
+internal fun ColorStatus.profileTuning(profile: Profile) =
+    if (relative && !matrix) tuning else profile.tuning?.effective()
+
 internal fun Records.bootProfile(): Profile? {
     if (!ready || !prefs.boot || prefs.access == Access.DEMO) return null
-    return catalog.find(catalog.last) ?: catalog.find(catalog.standard)
+    return preferredProfile() ?: catalog.find(catalog.standard)
 }
 
 internal fun Records.startupProfile(display: DisplayState): Profile? {
     if (!prefs.startup) return null
-    val profile = catalog.find(catalog.last) ?: return null
+    val profile = preferredProfile() ?: return null
     // Opening the app in the local fallback must not retire a real boot request.
     if (prefs.boot && prefs.access != Access.DEMO && !display.canRestore(profile)) return null
     return profile
@@ -28,7 +38,7 @@ internal fun DisplayState.canRestore(profile: Profile) =
     connection.online && !connection.local && connection.usable && identified != null &&
         !applying && !inspecting && trialSeconds == 0 &&
         profile.value <= (colors.shellMax ?: 200) &&
-        (profile.tuning == null || profile.tuning == colors.tuning || colors.matrix)
+        (profile.tuning == null || colors.profileTuning(profile) == colors.tuning || colors.matrix)
 
 /** One boot only. Binder/permission callbacks publish through the normal connection flow.
  * The sparse probes cover a missed callback or a service that is still starting up. */

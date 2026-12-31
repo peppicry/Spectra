@@ -64,7 +64,7 @@ internal fun ScreenColorEditor(
     val coefficient = remember(cells) { cells.map(LabSettings::coefficient) }
     val draft = remember(levels,coefficient,custom,edits) {
         if (custom && coefficient.any { it == null }) null
-        else Tuning(levels,if (custom) coefficient.filterNotNull() else identity,edits)
+        else Tuning(levels,if (custom) coefficient.filterNotNull() else identity,edits).effective()
     }
     val canWrite = display.connection.usable && display.colors.matrix
     val active = display.trialSeconds > 0

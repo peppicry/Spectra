@@ -269,7 +269,7 @@ internal fun ComparisonSheet(model: MainModel,catalog: Catalog,initial: String,l
                     val copy=mix.copy(id=UUID.randomUUID().toString(),favorite=false,name=copyName)
                     model.app.launchIO {
                         model.app.repo.catalog { c ->
-                            require(c.profiles.size<2048)
+                            require(c.profiles.size < app.spectra.data.Json.MAX_PROFILES)
                             c.copy(profiles=c.profiles+copy)
                         }
                         model.notices.tryEmit(R.string.profile_added)

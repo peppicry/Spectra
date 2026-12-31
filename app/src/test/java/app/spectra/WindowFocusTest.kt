@@ -15,6 +15,40 @@ class WindowFocusTest {
     private val prefs = Preferences(automation = true)
     private val catalog = Catalog(links = mapOf(player to Link("preset5"), editor to Link("preset2")))
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun startupSurfacesShareOneDeadlineAndOnlyTheLatestActivityIsUsed() = runTest {
+        val first = WindowHint(player,"Splash",0)
+        val batch = FocusBurst(first)
+        val latest = first.copy(activity = "Main")
+        val start = testScheduler.currentTime
+        val work = async(start = CoroutineStart.UNDISPATCHED) {
+            delay(remainingSettleMs(250,start,testScheduler.currentTime))
+            confirmedFocus(null,false,batch.latest,{ WindowFocus.Unavailable },{ it == latest })
+        }
+        delay(130)
+        assertTrue(batch.accept(first.copy(activity = "RenderSurface")))
+        delay(100)
+        assertTrue(batch.accept(latest))
+        assertEquals(player,work.await())
+        assertEquals(250L,testScheduler.currentTime)
+        assertEquals(0L,remainingSettleMs(250,start,testScheduler.currentTime+10))
+        assertEquals(120L,remainingSettleMs(250,20,150))
+    }
+
+    @Test fun burstsNeverJoinOtherAppsOrDisplaysAndDoNotMaskAnUnsettledRead() {
+        val observed = WindowHint(player,"Splash",0)
+        val batch = FocusBurst(observed)
+        assertFalse(batch.accept(observed.copy(pkg=editor)))
+        assertFalse(batch.accept(observed.copy(display=1)))
+        assertFalse(batch.accept(observed.copy(display=null)))
+        assertFalse(batch.needsRetry(observed,null))
+        assertTrue(batch.accept(observed.copy(activity="Game")))
+        assertFalse(batch.needsRetry(observed,player))
+        assertTrue(batch.needsRetry(observed,editor))
+        assertTrue(batch.needsRetry(observed,null))
+        assertFalse(batch.needsRetry(batch.latest,null))
+    }
+
     @Test fun packageComesFromTheActivityOwnerEvenWhenTheClassUsesAnotherNamespace() {
         val report = focusRecords(sequenceOf(
             "  Display: mDisplayId=0 (organized)",
@@ -48,7 +82,7 @@ class WindowFocusTest {
         for (current in listOf(null, session)) {
             val target = confirmedFocus(if (current == null) null else player, current != null,
                 overlay, { WindowFocus.App(player) }, { error("Report takes priority") })
-            assertEquals(Plan(0, "preset5"), Automation.target(target, false, prefs, catalog, current))
+            assertEquals(AppPlan(AppColors(0,Tuning()), "preset5",player), planFor(target, false, prefs, catalog, current))
         }
     }
 
@@ -65,12 +99,12 @@ class WindowFocusTest {
     }
 
     @Test fun actualExitRestoresTheBaselineAndDirectSwitchAppliesTheNextProfile() = runTest {
-        suspend fun transition(to: String): Plan? {
+        suspend fun transition(to: String): AppPlan? {
             val target = confirmedFocus(player, true, overlay, { WindowFocus.App(to) }, { false })
-            return Automation.target(requireNotNull(target), false, prefs, catalog, Session(114, 0))
+            return planFor(requireNotNull(target), false, prefs, catalog, Session(114, 0))
         }
-        assertEquals(Plan(114, done = true), transition("example.home"))
-        assertEquals(Plan(135, "preset2"), transition(editor))
+        assertEquals(AppPlan(AppColors(114,Tuning()), finish=true), transition("example.home"))
+        assertEquals(AppPlan(AppColors(135,Tuning()), "preset2",editor), transition(editor))
     }
 
     @Test fun missingReportUsesOnlyAnEventFromADeclaredActivity() = runTest {

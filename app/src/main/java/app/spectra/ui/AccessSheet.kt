@@ -257,6 +257,7 @@ internal fun AccessPanel(configured: Access, state: StateFlow<DisplayState>, req
                 !c.online -> s(R.string.access_read_off)
                 skipped -> s(R.string.access_wait)
                 saturation == null -> s(c.read.problem.label)
+                c.write == Write.REFUSED -> s(R.string.write_retry)
                 reconnectedAt != null && reconnectedAt == display.checkedAt ->
                     s(if (c.sessionRenewed) R.string.session_renewed else R.string.reconnected)
                 checkedAt == null || checkedAt != display.checkedAt -> s(R.string.access_read_only)

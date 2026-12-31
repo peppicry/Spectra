@@ -37,6 +37,8 @@ private fun statusLabel(state: UpdateState, beta: Boolean): String = when (state
     Stage.NO_ACCESS -> s(R.string.update_permission)
     Stage.INSTALLING -> s(R.string.update_installing)
     Stage.WIFI -> s(R.string.update_wifi_wait)
+    Stage.STORAGE -> s(R.string.update_storage_wait)
+    Stage.PENDING_ASSET -> s(R.string.update_not_ready)
     Stage.INVALID -> s(R.string.update_invalid)
     Stage.INSTALL_ERROR -> s(R.string.update_install_error)
     Stage.RATE_LIMIT -> s(R.string.update_rate_limit)

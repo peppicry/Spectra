@@ -30,7 +30,7 @@ class RecoveryReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val JOB = 52213
+        private const val JOB = Jobs.RECOVERY
         private fun alarm(context: Context) = PendingIntent.getBroadcast(context,0,
             Intent(context,RecoveryReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

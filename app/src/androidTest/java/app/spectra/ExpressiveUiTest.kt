@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -20,6 +21,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.spectra.data.Records
 import app.spectra.domain.*
@@ -215,6 +218,48 @@ class ExpressiveUiTest {
         val inSheet = rule.onNode(hasText(rule.activity.getString(R.string.motion)) and hasAnyAncestor(isDialog()))
         if (p.motion) inSheet.performScrollTo().assertIsOff() else inSheet.performScrollTo().assertIsOn()
         tag("secondaryFooter").performClick()
+    }
+
+    @Test fun tabsReuseVisitedContentAndStopHiddenObservers() {
+        val selected = mutableStateOf(Page.HOME)
+        val created = mutableListOf<Page>()
+        val owners = mutableMapOf<Page, androidx.lifecycle.LifecycleOwner>()
+        val moving = mutableStateOf(false)
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                SpectraTheme(Preferences(motion=moving.value)) {
+                    PageHost(selected.value,false) { page, _ ->
+                        val owner = LocalLifecycleOwner.current
+                        DisposableEffect(page,owner) {
+                            created.add(page)
+                            owners[page] = owner
+                            onDispose { owners.remove(page) }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("screen_${page.name}"))
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(Page.HOME),created)
+        for (page in listOf(Page.PROFILES,Page.HOME,Page.APPS,Page.SETTINGS,Page.HOME)) {
+            rule.runOnIdle { selected.value = page }
+            rule.waitForIdle()
+            tag("screen_${page.name}").assertIsDisplayed()
+            rule.runOnIdle {
+                for ((key,owner) in owners) {
+                    assertEquals(if (key == page) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
+                        owner.lifecycle.currentState)
+                }
+                moving.value = true
+            }
+            Page.entries.filterNot { it == page }.forEach { tag("screen_${it.name}").assertDoesNotExist() }
+        }
+        assertEquals(Page.entries.toList(),created)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.waitForIdle()
+        assertEquals(setOf(Page.HOME),owners.keys)
     }
 
     @Test fun fixedHomeBarLetsBothStylesScrollByTouch() {

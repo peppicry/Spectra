@@ -24,9 +24,9 @@ data class Reference(val value: Int, val tuning: Tuning) {
             intensity < 50 -> a.effect to (a.amount*(1-2*t)).roundToInt()
             else -> b.effect to (b.amount*(2*t-1)).roundToInt()
         }
-        val angle = a.hue + (((b.hue-a.hue+540)%360-180)*t).roundToInt()
+        val angle = interpolateHue(a.hue,b.hue,t)
         val edits = ColorEdits(step(a.warmth,b.warmth),step(a.tint,b.tint),
-            (angle+540)%360-180,step(a.blue,b.blue),step(a.brightness,b.brightness),
+            angle,step(a.blue,b.blue),step(a.brightness,b.brightness),
             step(a.black,b.black),step(a.white,b.white),step(a.dim,b.dim),
             if (strength == 0) Effect.NONE else film, if (strength == 0) 100 else strength,
             steps(a.shadows,b.shadows),steps(a.highlights,b.highlights))
@@ -35,6 +35,11 @@ data class Reference(val value: Int, val tuning: Tuning) {
         }
         return target.copy(value=value,tuning=Tuning(steps(tuning.levels,end.levels),mix,edits))
     }
+}
+
+internal fun interpolateHue(start: Int, end: Int, fraction: Double): Int {
+    val delta = (end - start + 540) % 360 - 180
+    return (start + (delta * fraction).roundToInt() + 540) % 360 - 180
 }
 
 /** Precision supported by the six-character matrix fields, including the sign. */

@@ -51,6 +51,11 @@ class FlowsTest {
     @Before fun snapshot() {
         ready()
         initial = app.repo.state.value
+        // This suite exercises the original list and segmented controls. The default
+        // expressive layout has its own end-to-end startup and navigation tests.
+        runBlocking { app.repo.preferences { it.copy(expressiveDesign=false) } }
+        rule.waitUntil(8000) { !app.repo.state.value.prefs.expressiveDesign }
+        rule.waitForIdle()
     }
     @After fun reset() {
         val records = initial ?: return
@@ -189,6 +194,20 @@ class FlowsTest {
         rule.waitUntil(7000) { rule.onAllNodes(neutral).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(neutral).performClick()
         rule.waitUntil(4000) { app.controller.state.value.confirmed == 100 }
+    }
+
+    @Test fun leavingCachedHomeDropsTheUnappliedContrastDraft() {
+        Assume.assumeTrue(app.controller.state.value.connection.method == Access.DEMO)
+        val before = app.controller.state.value
+        tag("selectContrast").performClick().assertIsSelected()
+        button(R.string.contrast_more).performClick()
+        tag("primaryFooter").assertIsEnabled()
+        open("PROFILES")
+        button(R.string.contrast_more).assertDoesNotExist()
+        open("HOME")
+        tag("selectContrast").assertIsSelected()
+        tag("primaryFooter").assertIsNotEnabled()
+        Assert.assertEquals(before,app.controller.state.value)
     }
 
     @Test fun homeContrastAndSaturationAreIndependent() {

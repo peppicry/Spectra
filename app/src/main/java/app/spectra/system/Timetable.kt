@@ -18,6 +18,12 @@ class Timetable(private val app: Spectra) {
     private val cache = app.getSharedPreferences("daily_state",Context.MODE_PRIVATE)
     private val serial = Mutex()
     @Volatile var focus: String? = null
+    @Volatile private var deferred = false
+
+    /** A normal app switch should not enqueue a new Android job for an already handled slot. */
+    fun retryDeferred() {
+        if (deferred) app.launchIO { evaluate() }
+    }
     private val unlock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_USER_PRESENT) enqueue()
@@ -66,32 +72,51 @@ class Timetable(private val app: Spectra) {
     }
 
     fun enqueue() {
-        val job = JobInfo.Builder(52213,ComponentName(app,ScheduleJob::class.java))
+        val job = JobInfo.Builder(Jobs.DAILY,ComponentName(app,ScheduleJob::class.java))
             .setOverrideDeadline(0).build()
         val scheduler = app.getSystemService(JobScheduler::class.java)
-        if (scheduler.getPendingJob(job.id) == null) scheduler.schedule(job)
+        val queued = runCatching {
+            scheduler.getPendingJob(job.id) != null || scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS
+        }.getOrDefault(false)
+        if (!queued) app.launchIO { evaluate() }
     }
 
-    private fun idle(data: Records) = !app.controller.paused.value && !app.journal.hasPending &&
-        data.prefs.access != Access.DEMO && !app.getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
-        app.getSystemService(PowerManager::class.java).isInteractive &&
-        !(data.prefs.automation && data.catalog.links[focus]?.active(System.currentTimeMillis()) == true)
+    private fun idle(data: Records): Boolean {
+        if (app.controller.paused.value || app.journal.hasPending || data.prefs.access == Access.DEMO ||
+            app.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
+            !app.getSystemService(PowerManager::class.java).isInteractive) return false
+        val now = System.currentTimeMillis()
+        val rule = data.catalog.links[focus]?.takeIf { data.prefs.automation && it.active(now) } ?: return true
+        val state = app.controller.state.value
+        val current = AppColors(state.identified ?: return false,state.colors.tuning)
+        val landscape = app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        return !state.colors.supports(rule.colorsAt(data.catalog,current,state.colors,now,landscape),app.journal::approved)
+    }
 
     suspend fun evaluate() = serial.withLock {
         val data = app.repo.ready()
         arm(data.schedule)
-        val slot = data.schedule.window(System.currentTimeMillis()) ?: return@withLock
-        val profile = active(data) ?: return@withLock
-        if (cache.getLong("sent",0) == slot.start || !idle(data) || app.repo.session() != null) return@withLock
+        val now = System.currentTimeMillis()
+        val slot = data.schedule.window(now)
+        if (slot == null || cache.getLong("sent",0) == slot.start || cache.getLong("manual",0L) in slot.start..now) {
+            deferred = false
+            return@withLock
+        }
+        val profile = data.catalog.find(slot.entry.profile) ?: return@withLock
+        deferred = true
+        if (!idle(data) || app.repo.session() != null) return@withLock
         if (!app.controller.state.value.connection.online) app.start(false)
         val display = app.controller.state.value
         if (!display.canRestore(profile)) return@withLock
-        if (profile.tuning != null && !app.journal.approved(profile.tuning)) return@withLock
+        val tuning = display.colors.profileTuning(profile)
+        if (tuning != null && !app.journal.approved(tuning)) return@withLock
         val applied = app.controller.apply(profile.value,profile.id,expected=display.identified,
-            tuning=profile.tuning,expectedColors=display.colors.tuning,automatic=true,guard={
+            tuning=tuning,expectedColors=display.colors.tuning,automatic=true,guard={
                 val current = app.repo.state.value
                 current.ready && current.prefs.access == data.prefs.access && idle(current) && active(current) == profile
             })
+        // Only a deferred slot may be retried on an idle event. Never replay a refused command.
+        deferred = false
         if (applied) cache.edit { putLong("sent",slot.start) }
     }
 }

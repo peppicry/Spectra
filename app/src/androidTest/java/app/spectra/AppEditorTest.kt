@@ -133,6 +133,23 @@ class AppEditorTest {
         rule.onNodeWithTag("appEnabled").assertIsOn()
     }
 
+    @Test fun daySwitchKeepsTimesInSameDraft() {
+        val wanted = DayTimes(360,1350)
+        show(true,"en",Theme.DARK,link=Link("preset1",times=wanted,enterMs=3500,leaveMs=5000))
+        tab(2)
+        for (label in listOf("Day and night","Fade in","Fade out")) repeat(2) {
+            rule.onNodeWithText(label).performScrollTo().performClick()
+            rule.waitForIdle()
+        }
+        rule.onNodeWithText("By orientation").performScrollTo().performClick()
+        rule.onNodeWithTag("primaryFooter").performClick()
+        rule.waitUntil(10000) { closed && pkg in app.repo.state.value.catalog.links }
+        val current = app.repo.state.value.catalog.links.getValue(pkg)
+        assertEquals(wanted,current.times)
+        assertEquals(3500,current.enterMs)
+        assertEquals(5000,current.leaveMs)
+    }
+
     @Test fun automationRevealsDurationAndKeepsTimeAndOrientationOnSave() {
         show(true,"en",Theme.DARK)
         tab(2)

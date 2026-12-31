@@ -48,7 +48,8 @@ data class Version(val numbers: List<Int>, val suffix: List<String>) : Comparabl
 }
 
 data class UpdateAsset(val url: String, val size: Long, val hash: String)
-data class Release(val tag: String, val beta: Boolean, val notes: String, val asset: UpdateAsset?) {
+data class Release(val tag: String, val beta: Boolean, val notes: String, val asset: UpdateAsset?,
+                   val pendingAsset: Boolean = false) {
     val name get() = tag.removePrefix("v")
     val version = requireNotNull(Version.parse(tag))
     val link get() = "$REPOSITORY/releases/tag/$tag"
@@ -68,16 +69,16 @@ object Releases {
                 .map { it.trim().trimStart('#').trim().replace("**","") }
                 .filter { it.isNotBlank() && !it.startsWith("[") && !it.startsWith("SHA-256") && !it.startsWith("```") }
                 .take(6).joinToString("\n").take(1100)
-            Release(tag,beta,notes,asset(item,tag))
+            val name = "Spectra-" + tag.removePrefix("v") + "-release.apk"
+            val entries = item.optJSONArray("assets") ?: JSONArray()
+            val files = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }
+                .filter { it.optString("name") == name && it.optString("state") == "uploaded" }
+            Release(tag,beta,notes,files.singleOrNull()?.let { asset(it,tag,name) },pendingAsset=files.isEmpty())
         }.distinctBy { it.tag }.sortedByDescending { it.version }
     }
 
-    private fun asset(item: JSONObject, tag: String): UpdateAsset? {
-        val entries = item.optJSONArray("assets") ?: return null
-        val name = "Spectra-" + tag.removePrefix("v") + "-release.apk"
+    private fun asset(file: JSONObject, tag: String, name: String): UpdateAsset? {
         val expected = "$REPOSITORY/releases/download/$tag/$name"
-        val file = (0 until entries.length()).mapNotNull { entries.optJSONObject(it) }
-            .singleOrNull { it.optString("name") == name && it.optString("state") == "uploaded" } ?: return null
         val size = file.optLong("size")
         val digest = file.optString("digest")
         if (size !in 1..MAX_BYTES || !digest.matches(Regex("sha256:[0-9a-f]{64}")) ||

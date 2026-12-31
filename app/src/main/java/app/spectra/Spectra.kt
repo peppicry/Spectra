@@ -20,16 +20,26 @@ class Spectra : Application() {
     val controller by lazy {
         DisplayController(scope, { value ->
             if (repo.ready().original == null) repo.capture(value)
-        }, { id ->
-            repo.catalog { if (it.find(id) != null && id != it.last) it.copy(last = id) else it }
-        }, journal = journal,
+        }, { id -> recordProfile(id,manual=true) }, journal = journal,
+            onAutoApplied = { id -> recordProfile(id,manual=false) },
+            onHistoryFailure = { notices.tryEmit(R.string.history_failed) },
+            onResumeFade = { frame,restored ->
+                repo.resumeFade(AppColors(frame.value,frame.tuning),AppColors(restored.value,restored.tuning))
+            },
             user = android.os.Process.myUserHandle().hashCode(),
             cancelBoot = { launchIO { cancelBootProfile() } },
             manualChange = { timetable.manual() },
             profileColors = { repo.state.value.catalog.find(it)?.tuning })
     }
+    private suspend fun recordProfile(id: String, manual: Boolean) {
+        repo.catalog { book ->
+            if (book.find(id) == null) book else book.copy(last=id, manual=if (manual) id else book.manual)
+        }
+    }
+
     @Volatile private var started = false
     private val firstLaunch = java.util.concurrent.atomic.AtomicBoolean(true)
+    internal val lastRule = MutableStateFlow<RuleDecision?>(null)
     val notices = MutableSharedFlow<Int>(extraBufferCapacity = 8)
     fun launchIO(action: suspend () -> Unit) = scope.launch {
         try { action() } catch (e: CancellationException) { throw e }
@@ -61,6 +71,7 @@ class Spectra : Application() {
         if (!journal.hasPending) return
         val mode = repo.ready().prefs.access
         if (mode != Access.DEMO) controller.connect(mode,recoveryOnly=true)
+        if (!journal.hasPending && repo.state.value.schedule.isNotEmpty()) timetable.enqueue()
     }
 
     internal suspend fun connectForBoot(mode: Access, pending: () -> Boolean) {
@@ -149,7 +160,20 @@ class MainModel(application: Application) : AndroidViewModel(application) {
     fun setLayer(pkg: String, percent: Int) = app.launchIO {
         notices.tryEmit(if (app.controller.setLayer(pkg,percent)) R.string.layer_changed else problemMessage(display.value.issue))
     }
+    internal val profileImport = MutableStateFlow<ProfileImport?>(null)
+    internal fun finishImport(review: ProfileImport, choices: Map<Int,String?>?) {
+        if (!profileImport.compareAndSet(review,null) || choices == null) return
+        app.launchIO {
+            app.repo.importProfiles(review,choices)
+            notices.tryEmit(R.string.ok)
+        }
+    }
+
     fun transfer(uri: Uri, importing: Boolean, profiles: Boolean) = app.launchIO {
+        if (importing && profiles) {
+            profileImport.value = app.repo.reviewProfiles(uri)
+            return@launchIO
+        }
         app.repo.transfer(uri, importing, profiles)
         if (importing && !profiles) refresh()
         notices.tryEmit(R.string.ok)

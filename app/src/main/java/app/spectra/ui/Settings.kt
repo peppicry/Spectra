@@ -23,6 +23,8 @@ import app.spectra.domain.*
 import app.spectra.system.togglePause
 import kotlinx.coroutines.*
 
+private val backupTypes = arrayOf("application/json","text/plain","application/octet-stream")
+
 @Composable private fun Entry(text: Int, icon: Int, note: String? = null, click: () -> Unit) {
     ListItem(content = { Text(s(text),style=controlTitle) }, leadingContent = {
         if (expressive) ToneMark(icon,when (text) {
@@ -74,7 +76,14 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
                             model.save { it.copy(language = tags[i]) }
                         }
                         Toggle(R.string.startup,p.startup) { on -> model.save { it.copy(startup = on) } }
-                        Toggle(R.string.boot,p.boot,s(R.string.boot_note)) { on -> model.save { it.copy(boot = on) } }
+                        Toggle(R.string.boot,p.boot,s(if (records.schedule.isNotEmpty()) R.string.startup_schedule else R.string.boot_note)) { on -> model.save { it.copy(boot = on) } }
+                        if (p.startup || p.boot) Pick(R.string.startup_source,
+                            listOf(s(R.string.startup_last),s(R.string.startup_manual),s(R.string.standard)),
+                            p.startupChoice.ordinal) { i ->
+                            model.save { it.copy(startupChoice=StartupChoice.entries[i]) }
+                        }
+                        if ((p.startup || p.boot) && p.startupChoice == StartupChoice.MANUAL && c.manual == null)
+                            Text(s(R.string.startup_fallback),Modifier.padding(horizontal=16.dp),style=detailStyle)
                         Pick(R.string.standard,listOf(s(R.string.none)) + c.profiles.map { it.title() },
                             c.profiles.indexOfFirst { it.id == c.standard } + 1,mark={ i ->
                                 if (i == 0) ToneMark(R.drawable.ic_remove,Facet.GENERAL,32)
@@ -118,7 +127,10 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
                         Entry(R.string.export_settings,R.drawable.ic_file_upload) { profiles = false; save.launch("Spectra-settings.json") }
                         Entry(R.string.import_settings,R.drawable.ic_file_download) { profiles = false; importing = true }
                         Entry(R.string.export_profiles,R.drawable.ic_file_upload) { profiles = true; save.launch("Spectra-profiles.json") }
-                        Entry(R.string.import_profiles,R.drawable.ic_file_download) { profiles = true; importing = true }
+                        Entry(R.string.import_profiles,R.drawable.ic_file_download) {
+                            profiles = true
+                            open.launch(backupTypes)
+                        }
                         Entry(R.string.reset,R.drawable.ic_restart_alt) { reset = true }
                     }
                 }
@@ -171,9 +183,12 @@ fun SettingsScreen(model: MainModel, records: Records, access: () -> Unit,
         item { Section(R.string.about) }
         group(Facet.ABOUT)
     }
-    if (importing) Confirm(s(if (profiles) R.string.import_profiles else R.string.import_settings),
-        s(R.string.import_warning),R.string.ok,{ importing = false }) {
-        open.launch(arrayOf("application/json","text/plain","application/octet-stream"))
+    val reviewed by model.profileImport.collectAsStateWithLifecycle()
+    reviewed?.let { review ->
+        ReviewProfiles(review,c) { replacements -> model.finishImport(review,replacements) }
+    }
+    if (importing) Confirm(s(R.string.import_settings),s(R.string.import_warning),R.string.ok,{ importing = false }) {
+        open.launch(backupTypes)
     }
     if (reset) Confirm(s(R.string.reset),s(R.string.reset_warning),R.string.restore,{ reset = false }) {
         model.save { Preferences() }

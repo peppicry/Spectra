@@ -1,0 +1,27 @@
+<resources>
+    <string name="removed_schedule_count">Zu entfernende Zeiten · %1$d</string>
+    <string name="import_schedule_warning">Profile und App-Regeln ersetzen? Die Zeiten übereinstimmender Profile bleiben erhalten.</string>
+    <string name="startup_source">Startprofil</string>
+    <string name="startup_manual">Zuletzt manuell ausgewählt</string>
+    <string name="startup_last">Zuletzt angewendet</string>
+    <string name="history_failed">Farben angewendet. Das letzte Profil konnte nicht gespeichert werden.</string>
+    <string name="no_eligible_profile">Für diese Verbindung ist kein Profil verfügbar.</string>
+    <string name="update_not_ready">Der Download ist noch nicht verfügbar.</string>
+    <string name="update_storage_wait">Gespeicherte Einstellungen prüfen und erneut versuchen.</string>
+    <string name="profile_full">Profillimit erreicht. Entferne zuerst ein Profil.</string>
+    <string name="rules_full">Entferne zuerst eine App-Regel, um eine neue zu speichern.</string>
+    <string name="startup_schedule">Der Zeitplan hat Vorrang.</string>
+    <string name="startup_fallback">Ohne manuelle Auswahl gilt das Standardprofil.</string>
+    <string name="decision_last">Letzte App-Regel · Messwert %1$s</string>
+    <string name="decision_access">Verbindung und Messwert prüfen.</string>
+    <string name="decision_unconfirmed">Farben nicht bestätigt</string>
+    <string name="decision_applied">Farben angewendet und geprüft</string>
+    <string name="decision_matched">Die Farben stimmten bereits überein</string>
+    <string name="decision_failed">Farben konnten nicht angewendet werden</string>
+    <string name="automation_held">Spectra pausiert.</string>
+    <string name="rule_check_variant">Farben für %1$s bestätigen.</string>
+    <string name="import_choose">Profil wählen</string>
+    <string name="import_replace">Uhrzeit beibehalten mit</string>
+    <string name="import_kept">Beibehaltene Zeiten · %1$d</string>
+    <string name="write_retry">Die letzte Änderung ist fehlgeschlagen. Tippe auf „Neu verbinden“, um den Zugriff zu prüfen.</string>
+</resources>

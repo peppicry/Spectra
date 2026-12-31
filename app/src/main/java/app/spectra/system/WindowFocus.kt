@@ -6,6 +6,28 @@ import kotlinx.coroutines.delay
 /** Window events are hints. An activity record identifies the owner behind a floating window. */
 internal data class WindowHint(val pkg: String, val activity: String, val display: Int?)
 
+/**
+ * A splash screen, an activity and its rendering surface can all send window events.
+ * Keep one deadline and one focus check for a single package on a single display.
+ * The event is still only a hint. It never grants ownership of the display.
+ */
+internal class FocusBurst(first: WindowHint) {
+    @Volatile var latest = first
+        private set
+
+    fun accept(next: WindowHint): Boolean {
+        if (next.pkg != latest.pkg || next.display != latest.display) return false
+        latest = next
+        return true
+    }
+
+    fun needsRetry(observed: WindowHint, owner: String?) =
+        owner != observed.pkg && latest !== observed
+}
+
+internal fun remainingSettleMs(delayMs: Int, started: Long, now: Long) =
+    (delayMs.toLong() - (now - started).coerceAtLeast(0L)).coerceAtLeast(0L)
+
 internal sealed interface WindowFocus {
     data class App(val pkg: String) : WindowFocus
     data object Changing : WindowFocus

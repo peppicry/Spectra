@@ -4,7 +4,7 @@
 
 Spectra lets you adjust the colors of your screen and set different colors for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.6.0](https://github.com/peppicry/Spectra/releases/download/v0.6.0/Spectra-0.6.0-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.6.0) · [Test results](docs/testing.md#060)
+**[Download Spectra 0.6.1](https://github.com/peppicry/Spectra/releases/download/v0.6.1/Spectra-0.6.1-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.6.1) · [Test results](docs/testing.md#061)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -81,20 +81,20 @@ Changes apply to this app’s rule. If you change a shared profile later, the ap
 
 ## Profiles and shortcuts
 
-- Turn on **Settings → Apply after restart** to bring back your last profile. If it’s gone, Spectra uses your default. After you unlock your phone, Spectra waits up to three minutes for access. Moving the slider or applying another profile cancels the wait.
+- In **Settings**, choose which profile to use when you open Spectra or restart your phone. You can use the last profile applied, the last one you chose manually, or your default. With **Apply after restart** enabled, Spectra waits up to three minutes for access after you unlock your phone. A manual adjustment cancels the wait.
 - In **Profiles**, edit any of the six presets or create your own. Star a profile to show it on the Home screen.
 - Select **Include screen colors** to save your color adjustments and filter with a profile. Existing saturation profiles leave your other display settings alone. Test imported colors in **Screen colors → Load profile colors** before using them automatically.
 - In **Apps**, tap an app. If Android offers **Only this app** for your connection, you can reduce saturation for that app’s windows without the accessibility service. Set it to 100% and tap **Apply** to clear the adjustment. Some devices expose this filter to the ADB shell while keeping it unavailable to System.
 - For automatic changes, turn on **Enable automation** in **Apps** and allow Spectra’s accessibility service. The focused app controls the whole screen, including both windows in split screen. An overlay that leaves focus with the same app keeps its colors.
 - Android can disable the accessibility service when you force stop Spectra. To restore it automatically, turn on **Automatically re-enable accessibility** in **Apps** while the service is running. The next time you open Spectra after Android reports a force stop, it tries to restore its own service through your authorized Shizuku or Root connection. This option is off by default. Turning off automation or disabling the service yourself clears it.
 - In **Settings**, choose what happens when you leave an app or lock the screen. You can also export profiles and settings to separate JSON files.
-- **Scheduled profiles** switches profiles daily at approximate local times. A manual adjustment takes priority until the next time slot. An app with an assigned profile takes priority over the schedule.
+- **Scheduled profiles** switches profiles daily at approximate local times. A manual adjustment takes priority until the next time slot. An eligible app rule takes priority while the app is in use. **Diagnostics → Recent events** shows the last rule decision and the screen reading without recording the app name.
 - **Pause Spectra** in Quick Settings suspends global adjustments and automation. Spectra only reverts a change it can verify as its own. If the screen changes while paused, resuming keeps those changes. The original tile still cycles through favorites.
 - Choose **Share profile** from a profile’s menu to send one JSON file. **Import a copy** adds a new profile without replacing existing profiles or copying app assignments.
 
 ## Appearance and Lab
 
-Spectra opens in **Classic** by default. To try the new layout, go to **Settings → Theme and colors** and tap **Expressive**. You’ll see separate cards for saturation and contrast on supported displays, quick settings and a floating navigation bar on phones.
+New installations open in **Expressive**. You’ll see separate cards for saturation and contrast on supported displays, quick settings and a floating navigation bar on phones. To switch layouts, open **Settings → Theme and colors** and choose **Classic** or **Expressive**. Updates keep your saved choice. Backups from before the design picker open in Classic.
 
 Pick a preset, paste a HEX code or use the color wheel. Tap a number to set the hue, saturation or lightness. Star a color to keep it handy. Spectra remembers the last eight custom colors you saved.
 

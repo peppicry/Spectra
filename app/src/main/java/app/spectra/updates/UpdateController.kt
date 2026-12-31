@@ -13,9 +13,13 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 
+/** A failed first DataStore read must not occupy a worker indefinitely. */
+internal suspend fun Deferred<Unit>.awaitUpdateSettings() =
+    withTimeoutOrNull(7_000L) { await() } != null
+
 enum class Stage {
     IDLE, CHECKING, DOWNLOADING, WIFI, READY, INSTALLING, CONFIRM, NO_ACCESS,
-    NETWORK_ERROR, RATE_LIMIT, INVALID, INSTALL_ERROR
+    NETWORK_ERROR, RATE_LIMIT, INVALID, INSTALL_ERROR, STORAGE, PENDING_ASSET
 }
 data class UpdateState(
     val history: List<Release> = emptyList(),
@@ -80,6 +84,8 @@ class UpdateController(private val app: Spectra) {
         if (offer == null || state.value.offer != offer) app.clearUpdateNotice()
         val previous = state.value
         val mode = when {
+            offer?.pendingAsset == true -> Stage.PENDING_ASSET
+            offer != null && offer.asset == null -> Stage.INVALID
             !valid -> Stage.IDLE
             meta.getBoolean(CONFIRMATION,false) -> Stage.CONFIRM
             else -> Stage.READY
@@ -88,9 +94,16 @@ class UpdateController(private val app: Spectra) {
             previous.confirmation.takeIf { previous.offer == offer && mode == Stage.CONFIRM }) }
     }
 
+    private suspend fun awaitSettings(): Boolean {
+        if (initial.awaitUpdateSettings()) return true
+        // A later successful repository retry will select the offer and clear this state.
+        mutable.update { if (initial.isCompleted) it else it.copy(stage = Stage.STORAGE) }
+        return initial.isCompleted
+    }
+
     fun onForeground() {
         app.launchIO {
-            initial.await()
+            if (!awaitSettings()) return@launchIO
             val old = state.value
             val elapsed = System.currentTimeMillis() - maxOf(old.checked,meta.getLong("attempt",0))
             if (prefs.automatic && (elapsed >= PERIOD || elapsed < 0 || old.stage == Stage.WIFI)) check(true)
@@ -115,7 +128,7 @@ class UpdateController(private val app: Spectra) {
 
     /** Return true when a scheduled check can be retried after a network failure. */
     suspend fun check(automatic: Boolean): Boolean {
-        initial.await()
+        if (!awaitSettings()) return true
         if (!gate.tryLock()) return false
         try {
             val options = prefs
@@ -132,10 +145,7 @@ class UpdateController(private val app: Spectra) {
             mutable.update { it.copy(history = releases,checked = now) }
             select(options)
             val release = state.value.offer ?: return false
-            if (release.asset == null) {
-                stage(Stage.INVALID)
-                return false
-            }
+            if (release.asset == null) return false
             if (options.automatic && options.download) {
                 prepare(release,options)
                 if (options.install && prefs == options && state.value.downloaded &&
@@ -178,7 +188,7 @@ class UpdateController(private val app: Spectra) {
     }
 
     fun download() = app.launchIO {
-        initial.await()
+        if (!awaitSettings()) return@launchIO
         gate.withLock {
             val release = state.value.offer ?: return@withLock
             if (!state.value.busy && (prefs.beta || !release.beta)) {
@@ -190,7 +200,7 @@ class UpdateController(private val app: Spectra) {
     }
 
     fun install() = app.launchIO {
-        initial.await()
+        if (!awaitSettings()) return@launchIO
         gate.withLock {
             val release = state.value.offer ?: return@withLock
             if (state.value.downloaded && !state.value.busy && (prefs.beta || !release.beta)) {
@@ -217,7 +227,7 @@ class UpdateController(private val app: Spectra) {
     }
 
     suspend fun onInstallResult(id: Int, status: Int, confirmation: Intent?) {
-        initial.await()
+        if (!awaitSettings()) return
         gate.withLock {
             if (meta.getInt(SESSION,-1) != id) return
             val release = state.value.offer ?: return

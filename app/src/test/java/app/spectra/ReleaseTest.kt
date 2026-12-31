@@ -18,6 +18,31 @@ class ReleaseTest {
                 .put("browser_download_url","$REPOSITORY/releases/download/v$v/$name")))
     }
 
+    @Test fun dataTimeoutDoesNotCancelTheLaterRetry() = kotlinx.coroutines.test.runTest {
+        val settings = kotlinx.coroutines.CompletableDeferred<Unit>()
+        assertFalse(settings.awaitUpdateSettings())
+        assertFalse(settings.isCancelled)
+        settings.complete(Unit)
+        assertTrue(settings.awaitUpdateSettings())
+    }
+
+    @Test fun pendingUploadIsNotACorruptApk() {
+        val feed = release("0.6.1",true)
+        val file = feed.getJSONArray("assets").getJSONObject(0)
+        fun latest() = Releases.read(JSONArray().put(feed).toString()).single()
+        file.put("state","new")
+        assertTrue(latest().pendingAsset)
+        assertNull(latest().asset)
+        file.put("state","uploaded")
+        assertFalse(latest().pendingAsset)
+        assertEquals(hash,latest().asset?.hash)
+        file.put("digest","")
+        assertFalse(latest().pendingAsset)
+        assertNull(latest().asset)
+        feed.put("assets",JSONArray())
+        assertTrue(latest().pendingAsset)
+    }
+
     @Test fun channelAndOrdering() {
         val releases = Releases.read(JSONArray().put(release("0.3.0-beta.2"))
             .put(release("0.2.9")).put(release("0.2.10")).put(release("1.0.0",true))

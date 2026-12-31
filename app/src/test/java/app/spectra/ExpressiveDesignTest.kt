@@ -11,8 +11,8 @@ class ExpressiveDesignTest {
         language="de",automation=true,access=Access.SYSTEM,realtime=false,motion=false,
         lab=LabSettings(levels=listOf(121,109,91,100)),expressiveDesign=true)
 
-    @Test fun classicIsTheDefaultForNewAndExistingUsers() {
-        assertFalse(Preferences().expressiveDesign)
+    @Test fun newInstallUsesExpressiveAndLegacyBackupsStayClassic() {
+        assertTrue(Preferences().expressiveDesign)
         val old = JSONObject(Json.encode(saved)).apply { remove("expressiveDesign") }
         assertEquals(saved.copy(expressiveDesign=false), Json.preferences(old.toString()))
     }

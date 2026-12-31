@@ -150,9 +150,9 @@
     <string name="general">Allgemein</string>
     <string name="language">Sprache</string>
     <string name="langs">System,Português (Brasil),English,Deutsch</string>
-    <string name="startup">Letztes Profil beim Start anwenden</string>
+    <string name="startup">Profil beim Start anwenden</string>
     <string name="boot">Nach Neustart anwenden</string>
-    <string name="boot_note">Wartet bis zu 3 Min. auf das letzte oder das Standardprofil.</string>
+    <string name="boot_note">Wartet bis zu 3 Minuten auf die Verbindung.</string>
     <string name="advanced">Erweiterter Zugriff</string>
     <string name="data">Daten</string>
     <string name="import_settings">Einstellungen importieren</string>

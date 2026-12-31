@@ -21,7 +21,9 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.*
+import androidx.lifecycle.withStarted
 import app.spectra.MainModel
 import app.spectra.R
 import app.spectra.data.Records
@@ -89,20 +91,42 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
     val ctx = LocalContext.current
     val display by model.display.collectAsStateWithLifecycle()
     val colors = display.colors
-    var reload by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) { reload++; onPauseOrDispose { } }
-    val apps by produceState<List<Installed>?>(null,reload) {
+    val icons = remember(ctx) { LruCache<String, ImageBitmap>(64) }
+    var reload by remember(ctx) { mutableIntStateOf(0) }
+    // A round trip to Accessibility does not change the app list. Refresh on real
+    // package changes while this screen is mounted, including changes while paused.
+    DisposableEffect(ctx,icons) {
+        val changes = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val pkg = intent.data?.schemeSpecificPart
+                if (pkg == null) icons.evictAll() else icons.remove(pkg)
+                reload++
+            }
+        }
+        val packages = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(ctx,changes,packages,ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { ctx.unregisterReceiver(changes) }
+    }
+    val owner = LocalLifecycleOwner.current
+    val apps by produceState<List<Installed>?>(null,ctx,reload,owner) {
+        // Keep invalidations while another tab is open, but defer the package scan.
+        owner.lifecycle.withStarted {}
         value = withContext(Dispatchers.IO) { loadApps(ctx) }
     }
-    // Keep a few screens of icons, invalidated with the package list on resume.
-    val icons = remember(ctx,reload) { LruCache<String, ImageBitmap>(64) }
     var query by rememberSaveable { mutableStateOf("") }
     var configured by rememberSaveable { mutableStateOf(false) }
     var status by rememberSaveable { mutableIntStateOf(0) }
     var system by rememberSaveable { mutableStateOf(false) }
     var pkg by rememberSaveable { mutableStateOf<String?>(null) }
     val catalog = data.catalog
-    val forced = catalog.find(assigning)
+    val profiles = remember(catalog.profiles) { catalog.profiles.associateBy { it.id } }
+    val forced = profiles[assigning]
     val now = rememberRuleTime(catalog.links)
     val rows = remember(apps,query,configured,status,system,catalog.links,colors.layers,now) {
         val term = query.trim()
@@ -173,11 +197,11 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
         items(rows, key = { it.pkg }, contentType = { "installed" }) { row ->
             val link = catalog.links[row.pkg]
             val layer = colors.layers[row.pkg]
-            val profile = link?.let { catalog.find(it.profile) }
-            val bitmap by produceState(remember(row.pkg,icons) { icons.get(row.pkg) },row.pkg,icons) {
+            val profile = profiles[link?.profile]
+            val bitmap by produceState(remember(row.pkg,icons) { icons.get(row.pkg) },row.pkg,icons,reload) {
                 value = icons.get(row.pkg) ?: withContext(Dispatchers.IO) { runCatching {
                     ctx.packageManager.getApplicationIcon(row.pkg).toBitmap(108,108).asImageBitmap()
-                }.getOrNull()?.also { icons.put(row.pkg,it) } }
+                }.getOrNull() }?.also { icons.put(row.pkg,it) }
             }
             AppRow(row.name,row.pkg,bitmap,profile,layer,link?.active(now),onToggle={ on ->
                 if (link != null) model.profiles { c ->
@@ -193,7 +217,7 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
     }
     pkg?.let { key ->
         val names = remember(apps) { apps.orEmpty().associate { it.pkg to it.name } }
-        val icon by produceState(icons.get(key),key) {
+        val icon by produceState(icons.get(key),key,icons,reload) {
             if (value == null) value = withContext(Dispatchers.IO) {
                 runCatching { ctx.packageManager.getApplicationIcon(key).toBitmap(108,108).asImageBitmap() }.getOrNull()
             }
@@ -205,9 +229,17 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
 @Composable
 internal fun rememberRuleTime(links: Map<String,Link>): Long {
     var now by remember(links) { mutableLongStateOf(System.currentTimeMillis()) }
-    LifecycleResumeEffect(links) {
-        now = System.currentTimeMillis()
-        onPauseOrDispose { }
+    val ctx = LocalContext.current
+    if (links.values.any { it.pauseUntil > 0L }) {
+        LifecycleResumeEffect(ctx,links) {
+            now = System.currentTimeMillis()
+            val changes = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) { now=System.currentTimeMillis() }
+            }
+            ContextCompat.registerReceiver(ctx,changes,IntentFilter(Intent.ACTION_TIME_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED)
+            onPauseOrDispose { ctx.unregisterReceiver(changes) }
+        }
     }
     LaunchedEffect(links,now) {
         val next = links.values.map { it.pauseUntil }.filter { it > now }.minOrNull()

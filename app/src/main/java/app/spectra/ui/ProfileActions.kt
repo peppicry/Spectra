@@ -46,7 +46,7 @@ internal fun rememberProfileImport(model: MainModel, sharing: Profile?, dismiss:
             if (p.tuning != null) "\n"+s(R.string.review_tuning) else "",R.string.profile_import,{ incoming=null }) {
             model.app.launchIO {
                 model.app.repo.catalog { c ->
-                    require(c.profiles.size < 2048)
+                    require(c.profiles.size < app.spectra.data.Json.MAX_PROFILES)
                     c.copy(profiles=c.profiles+p.copy(name=name))
                 }
                 model.notices.tryEmit(R.string.profile_added)

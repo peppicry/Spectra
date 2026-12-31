@@ -28,6 +28,12 @@ import kotlinx.coroutines.launch
 
 @Composable fun Profiles(model: MainModel, catalog: Catalog, snack: SnackbarHostState,
                          assign: (String) -> Unit) {
+    fun canAdd(): Boolean {
+        if (catalog.profiles.size < app.spectra.data.Json.MAX_PROFILES) return true
+        model.notices.tryEmit(R.string.profile_full)
+        return false
+    }
+    val counts = remember(catalog.links) { catalog.links.values.groupingBy { it.profile }.eachCount() }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val display by model.display.collectAsStateWithLifecycle()
@@ -49,7 +55,7 @@ import kotlinx.coroutines.launch
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
-                    FilledTonalButton({ editing = "" }, Modifier.heightIn(min = 48.dp)) {
+                    FilledTonalButton({ if (canAdd()) editing = "" }, Modifier.heightIn(min = 48.dp)) {
                         Glyph(R.drawable.ic_add); Spacer(Modifier.width(6.dp)); Text(s(R.string.new_profile))
                     }
                     OutlinedButton({ comparing="" },Modifier.heightIn(min=48.dp)) {
@@ -71,7 +77,7 @@ import kotlinx.coroutines.launch
                 else if (selected) cs.primaryContainer else cs.surfaceContainer,
                 if (motion) tween(180) else snap(), label = "profile")
             val title = p.title()
-            val count = catalog.links.count { it.value.profile == p.id }
+            val count = counts[p.id] ?: 0
             var menu by remember { mutableStateOf(false) }
             val interaction = remember { MutableInteractionSource() }
             Card(onClick = { pulse(); if (paused) comparing=p.id else model.apply(p.value,p.id) },
@@ -125,6 +131,7 @@ import kotlinx.coroutines.launch
                                 SpectraItem(text={ Text(s(R.string.edit)) },icon=R.drawable.ic_edit,facet=Facet.GENERAL,onClick={ close(); editing = p.id })
                                 SpectraItem(text={ Text(s(R.string.duplicate)) },icon=R.drawable.ic_copy,facet=Facet.DIAGNOSTICS,onClick={
                                     close()
+                                    if (!canAdd()) return@SpectraItem
                                     val copy = p.copy(id = UUID.randomUUID().toString(),
                                         name = ctx.getString(R.string.copy_name, title.take(48)), favorite = false)
                                     model.profiles { it.copy(profiles = it.profiles + copy) }
@@ -157,23 +164,21 @@ import kotlinx.coroutines.launch
     }
     catalog.find(deleting)?.let { p ->
         val bound = catalog.links.any { it.value.profile == p.id && !it.value.copy(profile=null).empty }
-        Confirm(s(R.string.delete_item), s(R.string.delete_question,p.title()) +
-            if (bound) " " + s(R.string.rule_detach) else "", R.string.delete_item,
-            { deleting = null }) {
-            val position = catalog.profiles.indexOf(p)
-            val removed = catalog.links.filterValues { it.profile == p.id }
-            val job = model.profiles { it.remove(p.id) }
-            scope.launch {
-                job.join()
-                if (snack.showSnackbar(ctx.getString(R.string.deleted), ctx.getString(R.string.undo),
-                        duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
-                    model.profiles { c ->
-                        if (c.find(p.id) != null) c else c.copy(
-                            profiles = c.profiles.toMutableList().apply { add(position.coerceAtMost(size),p) },
-                            links = c.links + removed.filter { (pkg, old) ->
-                                c.links[pkg] == old.copy(profile=null).takeUnless { it.empty }
-                            }, standard = c.standard ?: catalog.standard?.takeIf { it == p.id },
-                            last = c.last ?: catalog.last?.takeIf { it == p.id })
+        val records by model.data.collectAsStateWithLifecycle()
+        val affected = records.schedule.count { it.profile == p.id }
+        val message = buildString {
+            append(s(R.string.delete_question,p.title()))
+            if (bound) append(" " + s(R.string.rule_detach))
+            if (affected > 0) append(" " + s(R.string.removed_schedule_count,affected))
+        }
+        Confirm(s(R.string.delete_item),message,R.string.delete_item,{ deleting = null }) {
+            deleting=null
+            model.app.launchIO {
+                val removal = model.app.repo.deleteProfile(p.id)
+                scope.launch {
+                    if (snack.showSnackbar(ctx.getString(R.string.deleted), ctx.getString(R.string.undo),
+                            duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                        model.app.launchIO { model.app.repo.undoRemoval(removal) }
                     }
                 }
             }

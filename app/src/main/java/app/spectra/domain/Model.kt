@@ -4,6 +4,7 @@ import app.spectra.updates.UpdateOptions
 
 enum class Access { AUTO, SYSTEM, ROOT, SHIZUKU, DEMO }
 enum class Theme { SYSTEM, LIGHT, DARK, AMOLED }
+enum class StartupChoice { LAST, MANUAL, STANDARD }
 enum class Exit { PREVIOUS, DEFAULT, NEUTRAL }
 enum class Lock { KEEP, RESTORE, NEUTRAL }
 enum class Symbol {
@@ -69,17 +70,19 @@ data class Preferences(
     val lab: LabSettings = LabSettings(),
     val updates: UpdateOptions = UpdateOptions(),
     val recent: List<Int> = emptyList(), val manualHsl: Hsl? = null,
-    val expressiveDesign: Boolean = false
+    val expressiveDesign: Boolean = true,
+    val startupChoice: StartupChoice = StartupChoice.LAST
 )
 data class Catalog(
     val profiles: List<Profile> = defaults(),
     val links: Map<String, Link> = emptyMap(),
-    val standard: String? = "preset0", val last: String? = null
+    val standard: String? = "preset0", val last: String? = null, val manual: String? = null
 ) {
     fun find(id: String?) = profiles.find { it.id == id }
     fun remove(id: String) = copy(
         profiles = profiles.filterNot { it.id == id },
         links = links.mapValues { (_, rule) -> if (rule.profile == id) rule.copy(profile = null) else rule }
             .filterValues { !it.empty },
-        standard = standard?.takeUnless { it == id }, last = last?.takeUnless { it == id })
+        standard = standard?.takeUnless { it == id }, last = last?.takeUnless { it == id },
+        manual = manual?.takeUnless { it == id })
 }

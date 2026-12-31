@@ -26,6 +26,7 @@ class FocusService : AccessibilityService() {
     private var orientation = Configuration.ORIENTATION_UNDEFINED
     private var registered = false
     private var hint: WindowHint? = null
+    private var burst: FocusBurst? = null
     private val serial = Mutex()
     @Volatile private var revision = 0L
     private val screen = object : BroadcastReceiver() {
@@ -109,7 +110,8 @@ class FocusService : AccessibilityService() {
         val next = WindowHint(pkg, window, display)
         if (next == hint && (settling?.isActive == true || pkg == app.timetable.focus)) return
         hint = next
-        schedule()
+        if (settling?.isActive == true && burst?.accept(next) == true) return
+        schedule(windowEvent = true)
     }
 
     @Suppress("DEPRECATION")
@@ -120,33 +122,50 @@ class FocusService : AccessibilityService() {
         }
     } == true
 
-    private fun schedule(immediate: Boolean = false) {
+    private fun schedule(immediate: Boolean = false, windowEvent: Boolean = false) {
         settling?.cancel()
         val candidate = hint
         val mine = ++revision
         val off = locked()
+        val batch = if (windowEvent && !off && candidate != null) FocusBurst(candidate) else null
+        burst = batch
         val started = SystemClock.elapsedRealtime()
         settling = app.launchIO {
             val initial = app.repo.ready()
             if (!immediate) {
                 val rule = initial.catalog.links[candidate?.pkg]
-                delay((rule?.delayMs ?: initial.prefs.settleMs).toLong())
+                val wait = rule?.activeDelay(System.currentTimeMillis()) ?: initial.prefs.settleMs
+                delay(remainingSettleMs(wait,started,SystemClock.elapsedRealtime()))
             }
             serial.withLock {
                 fun valid() = mine == revision && !app.controller.paused.value && off == locked()
                 if (!valid()) return@withLock
                 val data = app.repo.ready()
                 val saved = app.repo.session()
+                val observed = batch?.latest ?: candidate
                 val target = when {
                     off || !data.prefs.automation || data.catalog.links.values.none { it.enabled } -> null
-                    else -> confirmedFocus(app.timetable.focus, saved != null, candidate,
-                        read = { app.controller.windowFocus(candidate?.display) },
-                        isActivity = ::isDeclaredActivity) ?: return@withLock
+                    else -> {
+                        val owner = confirmedFocus(app.timetable.focus, saved != null, observed,
+                            read = { app.controller.windowFocus(observed?.display) },
+                            isActivity = ::isDeclaredActivity)
+                        // If the event was an overlay or ownership was unsettled, don't lose
+                        // a newer activity event received while the focus read was in flight.
+                        if (batch != null && observed != null && owner != observed.pkg) {
+                            withContext(Dispatchers.Main.immediate) {
+                                if (mine == revision) {
+                                    burst = null
+                                    if (batch.needsRetry(observed,owner)) schedule(windowEvent = true)
+                                }
+                            }
+                        }
+                        owner ?: return@withLock
+                    }
                 }
                 val rule = data.catalog.links[target]
-                if (!off && rule?.delayMs != null && target != candidate?.pkg) {
-                    val left = started + rule.delayMs - SystemClock.elapsedRealtime()
-                    if (left > 0) delay(left)
+                val targetDelay = rule?.activeDelay(System.currentTimeMillis())
+                if (!off && !immediate && targetDelay != null && target != candidate?.pkg) {
+                    delay(remainingSettleMs(targetDelay,started,SystemClock.elapsedRealtime()))
                 }
                 currentCoroutineContext().ensureActive()
                 if (!valid()) return@withLock
@@ -172,12 +191,19 @@ class FocusService : AccessibilityService() {
                 val session = saved?.reconcile(actual)
                 if (saved != null && session == null) {
                     app.repo.session(null)
-                    return@withLock
+                    if (!saved.completedExit(actual)) return@withLock
                 }
                 val plan = appPlan(target,off,data.prefs,data.catalog,session,actual,display.colors,now,
                     resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
                     if (!off && session != null && data.prefs.automation) app.timetable.active(data,now) else null,
-                    app.journal::approved) ?: return@withLock
+                    skipped = { reason ->
+                        if (valid()) app.lastRule.value = RuleDecision(reason,actual.value,display.colors.shellMax)
+                    }, approved = app.journal::approved)
+                if (plan == null) {
+                    // A rule with no supported target must not suppress a missed daily slot.
+                    if (session == null && !off && data.schedule.isNotEmpty()) app.timetable.retryDeferred()
+                    return@withLock
+                }
                 execute(plan,actual,session,display.colors,::valid)
             }
         }
@@ -216,12 +242,14 @@ class FocusService : AccessibilityService() {
             val committed = if (final && plan.finish) null else next
             if (frame == previous) {
                 if (session != committed) app.repo.session(committed)
+                if (plan.owner != null && !plan.finish && !locked() && valid())
+                    app.lastRule.value = RuleDecision(RuleResult.MATCHED,frame.value)
                 return
             }
             // After dispatch, finish readback and the checkpoint even when a newer event arrives.
             val done = withContext(NonCancellable) {
                 if (!valid()) return@withContext false
-                val checkpoint = (session ?: base).copy(inFlight=frame)
+                val checkpoint = (session ?: base).checkpoint(frame,next.owner,committed == null)
                 app.repo.session(checkpoint)
                 lastWrite = SystemClock.elapsedRealtime()
                 val ok = if (final) app.controller.apply(frame.value,plan.profile,expected=previous.value,
@@ -229,6 +257,13 @@ class FocusService : AccessibilityService() {
                 else app.controller.applyStep(fade,i,previous,valid)
                 latency = (SystemClock.elapsedRealtime()-lastWrite).coerceIn(150,3000)
                 val display = app.controller.state.value
+                if (plan.owner != null && !plan.finish && (final || !ok) && valid() && !locked()) {
+                    app.lastRule.value = RuleDecision(when {
+                        !ok -> RuleResult.FAILED
+                        display.identified == frame.value && display.colors.tuning == frame.tuning -> RuleResult.APPLIED
+                        else -> RuleResult.UNCONFIRMED
+                    },display.identified)
+                }
                 if (ok) app.repo.session(committed)
                 else if (display.identified == previous.value && display.colors.tuning == previous.tuning) {
                     // A failed handoff may have rolled back only its last step. Release any

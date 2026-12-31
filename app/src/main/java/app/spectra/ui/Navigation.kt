@@ -2,7 +2,6 @@
 package app.spectra.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -15,6 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -23,6 +26,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.rememberLifecycleOwner
 import app.spectra.R
 import app.spectra.system.Connection
 
@@ -63,7 +71,6 @@ fun Navigation(current: Page, navigate: (Page) -> Unit, snackbar: SnackbarHostSt
         wide && !windows.windowSizeClass.isHeightAtLeastBreakpoint(480)
     val short = !windows.windowSizeClass.isHeightAtLeastBreakpoint(480)
     val showLabels = windowWidthDp() >= 360 && LocalDensity.current.fontScale <= 1.05f
-    val holder = rememberSaveableStateHolder()
     val pulse = feedback()
     BackHandler(current != Page.HOME) { navigate(Page.HOME) }
     Row(Modifier.fillMaxSize()) {
@@ -127,14 +134,56 @@ fun Navigation(current: Page, navigate: (Page) -> Unit, snackbar: SnackbarHostSt
             }) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
                 contentAlignment = Alignment.TopCenter) {
-                val duration = if (LocalOptions.current.motion) 180 else 0
-                AnimatedContent(current, modifier = Modifier.widthIn(max = if (expanded) 1100.dp else 740.dp)
-                    .fillMaxSize(), transitionSpec = {
-                    (fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) {
-                        if (targetState > initialState) it / 14 else -it / 14
-                    }) togetherWith fadeOut(tween(duration / 2))
-                }, label = "navigation") { p ->
-                    holder.SaveableStateProvider(p.name) { screen(p, expanded) }
+                PageHost(current,expanded,screen)
+            }
+        }
+    }
+}
+
+internal val LocalPageActive = compositionLocalOf { true }
+
+/** Reuse visited tabs while the activity is visible. A hidden tab has no layout,
+ * input or accessibility surface. On stop keep only its saveable state. */
+@Composable
+internal fun PageHost(current: Page, expanded: Boolean, screen: @Composable (Page, Boolean) -> Unit) {
+    val holder = rememberSaveableStateHolder()
+    var visited by remember { mutableStateOf(setOf(current)) }
+    val focus = LocalFocusManager.current
+    val transition = updateTransition(current,label="navigation")
+    val duration = if (LocalOptions.current.motion) 180 else 0
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { visited = setOf(current) }
+    if (current !in visited) SideEffect { visited = visited + current }
+    DisposableEffect(current) { onDispose { focus.clearFocus() } }
+
+    Box(Modifier.widthIn(max=if (expanded) 1100.dp else 740.dp).fillMaxSize().clipToBounds()) {
+        for (page in Page.entries) {
+            val active = page == current
+            if (!active && page !in visited) continue
+            key(page) {
+                val owner = rememberLifecycleOwner(
+                    maxLifecycle = if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED)
+                val opacity = transition.animateFloat(transitionSpec = {
+                    tween(if (targetState == page) duration else duration / 2)
+                },label=page.name) { if (it == page) 1f else 0f }
+                val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
+                val slide = if (!active) 0f else if (page > transition.segment.initialState) 1f else -1f
+                val layer = if (active) Modifier.zIndex(1f) else Modifier.clearAndSetSemantics {}
+                Box(layer.layout { measurable, constraints ->
+                    if (!active && !visible) {
+                        layout(constraints.minWidth,constraints.minHeight) {}
+                    } else {
+                        val child = measurable.measure(constraints)
+                        layout(child.width,child.height) {
+                            child.placeWithLayer(0,0) {
+                                alpha = opacity.value
+                                translationX = slide * (1f - alpha) * size.width / 14f
+                            }
+                        }
+                    }
+                }.fillMaxSize()) {
+                    CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalPageActive provides active) {
+                        holder.SaveableStateProvider(page.name) { screen(page,expanded) }
+                    }
                 }
             }
         }

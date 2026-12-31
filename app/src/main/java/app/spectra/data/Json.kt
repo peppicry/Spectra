@@ -21,6 +21,7 @@ object Json {
     fun encode(p: Preferences) = JSONObject().apply {
         put("type", "spectra.settings")
         put("expressiveDesign", p.expressiveDesign)
+        put("startupChoice",p.startupChoice.name)
         put("theme", p.theme.name); put("accent", p.accent); put("dynamic", p.dynamic)
         put("colors", JSONArray(p.colors)); put("haptics", p.haptics); put("motion", p.motion)
         put("access", p.access.name); put("realtime", p.realtime)
@@ -67,7 +68,8 @@ object Json {
                 fun number(i: Int) = (data.get(i) as Number).toFloat()
                 Hsl(number(0),number(1),number(2)).takeIf { it.toRgb() == getInt("accent") }
             } else null,
-            expressiveDesign = has("expressiveDesign") && bool("expressiveDesign"))
+            expressiveDesign = has("expressiveDesign") && bool("expressiveDesign"),
+            startupChoice = ref("startupChoice")?.let(StartupChoice::valueOf) ?: StartupChoice.LAST)
     }
 
     private fun updates(obj: JSONObject): UpdateOptions = with(obj) {
@@ -162,6 +164,9 @@ object Json {
             tuning = if (has("tuning")) tuning(getJSONObject("tuning")) else null)
     }
 
+    // These are the wire codes used by 0.6.0, independent of the order in the picker.
+    private val savedFilters = listOf(Effect.NONE,Effect.GRAY,Effect.SEPIA,Effect.CINEMA,Effect.FADE,Effect.NEGATIVE)
+
     fun link(rule: Link) = JSONObject().apply {
         put("profile", rule.profile)
         put("enabled", rule.enabled)
@@ -176,7 +181,11 @@ object Json {
         if (rule.changes.isNotEmpty()) put("changes", JSONObject().apply {
             rule.changes.forEach { (variant, fields) ->
                 put(variant.name, JSONObject().apply {
-                    fields.forEach { (key, value) -> put(key.name, value) }
+                    fields.forEach { (key, value) ->
+                        put(key.name, if (key == Parameter.FILTER) savedFilters.indexOf(Effect.entries[value]).also {
+                            require(it >= 0)
+                        } else value)
+                    }
                 })
             }
         })
@@ -189,7 +198,8 @@ object Json {
             val fields = groups.getJSONObject(name)
             Variant.valueOf(name) to fields.keys().asSequence().associate { key ->
                 val p = Parameter.valueOf(key)
-                p to fields.integer(key,p.range)
+                p to if (p == Parameter.FILTER) savedFilters[fields.integer(key,savedFilters.indices)].ordinal
+                    else fields.integer(key,p.range)
             }
         }
         val pause = if (has("pauseUntil")) {
@@ -204,7 +214,20 @@ object Json {
             has("rotate") && bool("rotate"),pause)
     }
 
-    fun encode(c: Catalog) = JSONObject().apply {
+    const val MAX_PROFILES = 2048
+    const val MAX_LINKS = 5000
+
+    // A previous build could exceed either limit. Allow reading, exporting and reducing
+    // such local data without silently truncating it or permitting further growth.
+    fun encode(c: Catalog, previous: Catalog? = null) = JSONObject().apply {
+        require(c.profiles.size <= maxOf(MAX_PROFILES,previous?.profiles?.size ?: 0))
+        require(c.links.size <= maxOf(MAX_LINKS,previous?.links?.size ?: 0))
+        val ids = c.profiles.mapTo(hashSetOf()) { it.id }
+        require(ids.size == c.profiles.size && listOfNotNull(c.last,c.standard,c.manual).all { it in ids })
+        require(c.links.all { (key,link) ->
+            key.length <= 255 && pkg.matches(key) && !link.empty && (link.profile == null || link.profile in ids)
+        })
+        put("manual",c.manual)
         put("type", "spectra.profiles"); put("default", c.standard); put("last", c.last)
         put("profiles", JSONArray().apply {
             c.profiles.forEach { p ->
@@ -220,10 +243,12 @@ object Json {
         })
     }.toString()
 
-    fun catalog(raw: String) = with(JSONObject(raw)) {
+    fun catalog(raw: String) = readCatalog(raw,local=false)
+    internal fun localCatalog(raw: String) = readCatalog(raw,local=true)
+    private fun readCatalog(raw: String, local: Boolean) = with(JSONObject(raw)) {
         requireKind("profiles")
         val arr = getJSONArray("profiles")
-        require(arr.length() <= 2048)
+        require(local || arr.length() <= MAX_PROFILES)
         val profiles = List(arr.length()) { i ->
             with(arr.getJSONObject(i)) {
                 val key = text("id")
@@ -238,12 +263,12 @@ object Json {
         val ids = profiles.map { it.id }.toSet()
         require(ids.size == profiles.size)
         val obj = getJSONObject("links")
-        require(obj.length() <= 5000)
+        require(local || obj.length() <= MAX_LINKS)
         val links = obj.keys().asSequence().associateWith { key ->
             require(key.length <= 255 && pkg.matches(key))
             link(obj.getJSONObject(key)).also { require(!it.empty && (it.profile == null || it.profile in ids)) }
         }
         Catalog(profiles, links, ref("default")?.also { require(it in ids) },
-            ref("last")?.also { require(it in ids) })
+            ref("last")?.also { require(it in ids) }, ref("manual")?.also { require(it in ids) })
     }
 }

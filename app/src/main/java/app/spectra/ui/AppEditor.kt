@@ -74,14 +74,16 @@ internal fun AppEditorPanel(model: MainModel, records: Records, pkg: String, nam
         AppColors(display.current ?: 100,display.colors.tuning)
     }
     // Previously saved or imported colors may need approval on this device.
-    val untested by produceState(false,original,catalog.find(original.profile),initial,access) {
-        value = !access.demo && access.matrix && !original.empty && original.enabled &&
+    val unconfirmed by produceState<List<Variant>?>(null,original,catalog.find(original.profile),initial,access) {
+        value = if (access.demo || !access.matrix || original.empty || !original.enabled) null else
             withContext(Dispatchers.IO) {
-                original.variants().any {
-                    !model.app.journal.approved(original.resolve(catalog.find(original.profile),initial,it).tuning)
+                original.variants().firstOrNull {
+                    val colors = original.resolve(catalog.find(original.profile),initial,it)
+                    !model.app.journal.approved(colors.tuning.effective())
                 }
             }
     }
+    val untested = unconfirmed != null
     val pulse = feedback()
     val testing = display.trialSeconds > 0
     val review = pending.isNotEmpty()
@@ -112,8 +114,15 @@ internal fun AppEditorPanel(model: MainModel, records: Records, pkg: String, nam
     }
     fun save() {
         error=0
+        if (!rule.empty && pkg !in catalog.links && catalog.links.size >= Json.MAX_LINKS) {
+            error=R.string.rules_full
+            return
+        }
         if (!access.matrix || access.demo || !rule.enabled || rule.empty) { commit(); return }
-        val choices = rule.variants().map { rule.resolve(profile,initial,it) }.distinct()
+        val choices = rule.variants().map {
+            val resolved = rule.resolve(profile,initial,it)
+            resolved.copy(tuning=resolved.tuning.effective())
+        }.distinct()
         val base = display.colors.base ?: run { error=R.string.rule_unavailable; return }
         if (choices.any { !it.tuning.readable(base) || !it.tuning.readable(base.copy(saturation=it.value)) }) {
             error=R.string.rule_unsafe
@@ -202,7 +211,21 @@ internal fun AppEditorPanel(model: MainModel, records: Records, pkg: String, nam
                 }
             }
             if (error != 0) Text(s(error),style=detailStyle,color=cs.error)
-            else if (untested && rule==original) Text(s(R.string.rule_limit_test),style=detailStyle)
+            else if (!original.empty && original.enabled && rule==original && !access.demo) {
+                val layers = unconfirmed?.filterNot { it == Variant.BASE }.orEmpty()
+                val reason = when {
+                    paused -> s(R.string.automation_held)
+                    access.max == null -> s(R.string.decision_access)
+                    untested && layers.isNotEmpty() -> s(R.string.rule_check_variant,
+                        layers.map { s(it.title) }.joinToString(" · "))
+                    untested -> s(R.string.rule_limit_test)
+                    tab == 0 && profile != null && profile.value > access.max &&
+                        original.variants().any { original.resolve(profile,initial,it).value > access.max } ->
+                        s(R.string.rule_over_limit,factor(access.max))
+                    else -> null
+                }
+                if (reason != null) Text(reason,style=detailStyle,color=cs.onSurfaceVariant)
+            }
             if (short) Row(Modifier.fillMaxWidth().padding(vertical=3.dp),
                 horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(::dismiss,Modifier.weight(1f).testTag("secondaryFooter")) { Text(s(R.string.cancel)) }

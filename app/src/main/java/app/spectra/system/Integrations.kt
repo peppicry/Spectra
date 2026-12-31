@@ -52,6 +52,18 @@ fun Spectra.integrations() {
     }
 }
 
+internal fun nextEligible(pool: List<Profile>, display: DisplayState, approved: (Tuning) -> Boolean): Profile? {
+    val index = pool.indexOfFirst { it.id == display.active }
+    for (offset in 1..pool.size) {
+        val candidate = pool[(index + offset) % pool.size]
+        if (display.connection.local) return candidate
+        if (!display.canRestore(candidate)) continue
+        val tuning = display.colors.profileTuning(candidate)
+        if (tuning == null || display.colors.supports(AppColors(candidate.value,tuning),approved)) return candidate
+    }
+    return null
+}
+
 private suspend fun Spectra.invokeControl(action: String?, id: String? = null) =
     operation.withLock {
         val records = repo.ready()
@@ -61,7 +73,7 @@ private suspend fun Spectra.invokeControl(action: String?, id: String? = null) =
         val live = d.current
         val pool = c.profiles.filter { it.favorite }.ifEmpty { c.profiles }
         val p = when (action) {
-            NEXT -> if (pool.isEmpty()) null else pool[(pool.indexOfFirst { it.id == d.active }+1) % pool.size]
+            NEXT -> nextEligible(pool,d,journal::approved)
             PROFILE -> c.find(id)
             else -> null
         }
@@ -73,6 +85,8 @@ private suspend fun Spectra.invokeControl(action: String?, id: String? = null) =
         val success = target != null && controller.apply(target,p?.id)
         withContext(Dispatchers.Main) {
             val text = when {
+                action == NEXT && p == null && d.connection.usable && pool.isNotEmpty() ->
+                    getString(R.string.no_eligible_profile)
                 target == null || !success -> getString(R.string.unavailable)
                 d.connection.local -> getString(R.string.demo_applied)
                 else -> getString(R.string.applied_toast,decimal(controller.state.value.current ?: target,resources.configuration.locales[0]))

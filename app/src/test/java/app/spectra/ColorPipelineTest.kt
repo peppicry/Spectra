@@ -23,6 +23,105 @@ class ColorPipelineTest {
         override fun approved(tuning: Tuning) = tuning.neutral || tuning in confirmed
         override fun approve(tuning: Tuning) { confirmed += tuning }
     }
+    @Test fun interruptedFadeCanResume() = runTest {
+        val port = Port()
+        val journal = Journal().apply { approve(red) }
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        val start = AppColors(120,Tuning())
+        val fade=AppFade(start,AppColors(0,red),3)
+        assertTrue(ctrl.applyStep(fade,1,start){true})
+        assertFalse(journal.approved(fade.frame(1).tuning))
+        assertEquals(PauseResult.RESTORED,ctrl.togglePause(120))
+        assertEquals(Composition(base),port.config)
+        val result=ctrl.togglePause(120)
+        assertEquals("held="+ctrl.paused.value+" issue="+ctrl.state.value.issue,PauseResult.RESUMED,result)
+        assertFalse(ctrl.paused.value)
+        assertFalse(journal.approved(fade.frame(1).tuning))
+        assertEquals(Composition(base),port.config)
+    }
+    @Test fun fullFadeCanResumeControl() = runTest {
+        val port = Port()
+        val journal = Journal().apply { approve(red) }
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.apply(0,tuning=red,automatic=true))
+        assertEquals(PauseResult.RESTORED,ctrl.togglePause(120))
+        assertEquals(PauseResult.RESUMED,ctrl.togglePause(120))
+    }
+    @Test fun zeroFilterCanBeReviewedOrSkipped() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        val zero=Tuning(edits=ColorEdits(effect=Effect.SEPIA,amount=0))
+        assertEquals(Tuning().affine(base.dim),zero.affine(base.dim))
+        val ok = ctrl.preview(zero)
+        assertTrue("issue="+ctrl.state.value.issue+" pending="+journal.hasPending,ok || journal.approved(zero.effective()))
+        if (ok) assertTrue(ctrl.endTrial(false))
+        assertEquals(Composition(base),port.config)
+    }
+    @Test fun catalogFailureIsNotPermissionDenial() = runTest {
+        val port = Port()
+        var failures = 0
+        val ctrl = DisplayController(backgroundScope,{}, {throw java.io.IOException("catalog write")},
+            Journal(),onHistoryFailure={failures++}){port}
+        ctrl.connect(Access.SYSTEM)
+        val ok=ctrl.apply(0,"preset5")
+        assertTrue(ok)
+        assertEquals(1,failures)
+        assertEquals(1,port.direct)
+        val d=ctrl.state.value
+        assertEquals(0,port.config.factor)
+        assertTrue("display="+port.config.factor+" ok="+ok+" online="+d.connection.online+" issue="+d.issue+" current="+d.current,
+            d.issue!=Problem.DENIED && d.connection.online && d.identified==0)
+    }
+    @Test fun reconnectCanRecoverFromASingleUnconfirmedWrite() = runTest {
+        val port=Port()
+        val ctrl=DisplayController(backgroundScope,{},{},Journal()){port}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.apply(130))
+        val before=port.config
+        port.onSend={port.config=before}
+        assertFalse(ctrl.apply(135))
+        assertEquals(Write.REFUSED,ctrl.state.value.connection.write)
+        port.onSend=null
+        ctrl.connect(Access.SYSTEM)
+        val c=ctrl.state.value.connection
+        val resumed=ctrl.apply(135)
+        assertTrue("read="+c.read.value+" usable="+c.usable+" write="+c.write+" next manual change works="+resumed,
+            resumed && c.usable && c.write!=Write.REFUSED)
+    }
+    @Test fun shortcutCycleSkipsAnUnavailableFavorite() = runTest {
+        val port=Port(2000)
+        val ctrl=DisplayController(backgroundScope,{},{},Journal()){port}
+        ctrl.connect(Access.SHIZUKU)
+        val pool=listOf(Profile("p","A",135,favorite=true),Profile("q","B",30,favorite=true))
+        check(ctrl.state.value.colors.shellMax==120)
+        val p = nextEligible(pool,ctrl.state.value) { it.neutral }!!
+        assertTrue(ctrl.apply(p.value,p.id))
+        assertNull(nextEligible(pool.take(1),ctrl.state.value) { it.neutral })
+        assertEquals("issue="+ctrl.state.value.issue+" applied="+ctrl.state.value.active,"q",ctrl.state.value.active)
+    }
+    @Test fun lastProfileBootPolicyIncludesAutomaticAssignments() = runTest {
+        val port = Port()
+        var book=Catalog(last="preset1",standard="preset0",manual="preset1")
+        val ctrl = DisplayController(backgroundScope,{},{id->book=book.copy(last=id)},Journal()){port}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.apply(0,"preset5",expected=120,automatic=true))
+        assertTrue(ctrl.apply(120,expected=0,automatic=true))
+        val r=app.spectra.data.Records(prefs=Preferences(boot=true,startup=true),catalog=book,ready=true)
+        assertEquals(120,port.config.factor)
+        assertEquals("preset5",r.bootProfile()?.id)
+        assertEquals("preset5",r.startupProfile(ctrl.state.value)?.id)
+        for ((choice,id) in mapOf(StartupChoice.STANDARD to "preset0",StartupChoice.MANUAL to "preset1")) {
+            val data = r.copy(prefs=Json.preferences(Json.encode(r.prefs.copy(startupChoice=choice))),
+                catalog=Json.catalog(Json.encode(book)))
+            assertEquals(id,data.bootProfile()?.id)
+            assertEquals(id,data.startupProfile(ctrl.state.value)?.id)
+        }
+    }
+
     @Test fun appReviewConfirmsButRestoresBeforeSavingTheLink() = runTest {
         val port = Port()
         val journal = Journal()

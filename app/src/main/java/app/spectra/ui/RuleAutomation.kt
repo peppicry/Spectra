@@ -27,6 +27,17 @@ internal fun RuleAutomation(rule: Link, pkg: String, names: Map<String,String>, 
     var copy by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var invalid by rememberSaveable { mutableStateOf(false) }
+    var dayStart by rememberSaveable(pkg) { mutableIntStateOf(rule.times?.day ?: DayTimes().day) }
+    var nightStart by rememberSaveable(pkg) { mutableIntStateOf(rule.times?.night ?: DayTimes().night) }
+    var enter by rememberSaveable(pkg) { mutableIntStateOf(rule.enterMs ?: 1800) }
+    var leave by rememberSaveable(pkg) { mutableIntStateOf(rule.leaveMs ?: 1800) }
+    fun resetDraftMemory() {
+        dayStart = DayTimes().day
+        nightStart = DayTimes().night
+        enter = 1800
+        leave = 1800
+        invalid = false
+    }
     val now = rememberRuleTime(mapOf(pkg to rule))
     val others = remember(catalog.links,pkg,names) {
         catalog.links.keys.filter { it != pkg }.sortedBy { names[it] ?: it }
@@ -38,7 +49,13 @@ internal fun RuleAutomation(rule: Link, pkg: String, names: Map<String,String>, 
         }
     }
     @Composable fun transition(label: Int, duration: Int?, update: (Int?) -> Unit) {
-        Toggle(label,duration != null) { update(if (it) 1800 else null) }
+        val entering = label == R.string.rule_enter
+        Toggle(label,duration != null) { enabled ->
+            if (duration != null) {
+                if (entering) enter=duration else leave=duration
+            }
+            update(if (!enabled) null else if (entering) enter else leave)
+        }
         Reveal(duration != null) {
             val current = duration ?: 1800
             val options = listOf(1000,1800,2500,3500,5000,8000,current).distinct().sorted()
@@ -72,7 +89,11 @@ internal fun RuleAutomation(rule: Link, pkg: String, names: Map<String,String>, 
         Panel {
             Toggle(R.string.rule_daynight,rule.times != null) {
                 invalid=false
-                change(rule.copy(times=if (it) DayTimes() else null))
+                rule.times?.let { times ->
+                    dayStart=times.day
+                    nightStart=times.night
+                }
+                change(rule.copy(times=if (it) DayTimes(dayStart,nightStart) else null))
             }
             Reveal(rule.times != null) {
                 val times = rule.times ?: DayTimes()
@@ -110,7 +131,7 @@ internal fun RuleAutomation(rule: Link, pkg: String, names: Map<String,String>, 
             Spacer(Modifier.width(8.dp))
             Text(s(R.string.rule_copy))
         }
-        OutlinedButton({ change(Link()) },Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("resetRule"),
+        OutlinedButton({ resetDraftMemory(); change(Link()) },Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("resetRule"),
             enabled=!rule.empty) { Text(s(R.string.rule_reset)) }
     }
     day?.let { morning ->
@@ -131,6 +152,7 @@ internal fun RuleAutomation(rule: Link, pkg: String, names: Map<String,String>, 
                         leadingContent=catalog.find(original.profile)?.let { p -> { ProfileMark(p) } },
                         colors=ListItemDefaults.colors(containerColor=androidx.compose.ui.graphics.Color.Transparent),
                         modifier=Modifier.clickable {
+                            resetDraftMemory()
                             change(original.copy(enabled=rule.enabled,pauseUntil=rule.pauseUntil))
                             copy=false
                         })

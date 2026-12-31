@@ -85,11 +85,14 @@ class ScreenJournal(private val context: Context) : ColorStore, AdjustmentStore 
     override var trialBase: Tuning?
         get() = storage.getString("trial",null)?.let { Json.tuning(JSONObject(it)) }
         set(value) { check(storage.edit().putString("trial",value?.let { Json.tuning(it).toString() }).commit()) }
-    override fun approved(tuning: Tuning) = tuning.neutral ||
-        storage.getStringSet("confirmed",emptySet()).orEmpty().contains(Json.tuning(tuning).toString())
+    override fun approved(tuning: Tuning): Boolean {
+        val effective = tuning.effective()
+        return effective.neutral || storage.getStringSet("confirmed",emptySet()).orEmpty()
+            .contains(Json.tuning(effective).toString())
+    }
     override fun approve(tuning: Tuning) {
         if (approved(tuning)) return
-        val entries = storage.getStringSet("confirmed",emptySet()).orEmpty() + Json.tuning(tuning).toString()
+        val entries = storage.getStringSet("confirmed",emptySet()).orEmpty() + Json.tuning(tuning.effective()).toString()
         check(storage.edit().putStringSet("confirmed",entries).commit())
     }
 }

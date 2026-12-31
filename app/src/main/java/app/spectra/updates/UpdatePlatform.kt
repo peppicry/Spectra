@@ -18,7 +18,7 @@ import app.spectra.Spectra
 import kotlinx.coroutines.*
 import java.io.File
 
-private const val JOB = 52210
+private const val JOB = app.spectra.system.Jobs.UPDATE
 private const val NOTICE = 52211
 private const val CHANNEL = "spectra.updates"
 internal const val PERIOD = 6 * 60 * 60 * 1000L

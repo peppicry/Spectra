@@ -52,6 +52,7 @@ data class Link(
         val layouts = if (rotate) listOf(Variant.PORTRAIT, Variant.LANDSCAPE) else listOf(null)
         return periods.flatMap { p -> layouts.map { listOfNotNull(Variant.BASE, p, it) } }
     }
+    fun activeDelay(now: Long) = delayMs?.takeIf { active(now) }
     fun nextBoundary(now: Long): Long? = when {
         !enabled -> null
         pauseUntil > now -> pauseUntil
@@ -67,7 +68,8 @@ data class Link(
         fun get(p: Parameter) = fields[p] ?: source[p]
         val filter = Effect.entries[get(Parameter.FILTER)]
         val amount = when (filter) {
-            Effect.NONE, Effect.NEGATIVE -> 100
+            Effect.NONE -> 100
+            Effect.NEGATIVE -> if (Parameter.FILTER !in fields) source.tuning.edits.amount else 100
             else -> get(Parameter.AMOUNT)
         }
         val e = ColorEdits(get(Parameter.WARMTH),get(Parameter.TINT),get(Parameter.HUE),

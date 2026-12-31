@@ -11,6 +11,8 @@ data class Tuning(val levels: List<Int> = List(4) { 100 }, val mix: List<Float> 
         require(mix.size == 9 && mix.all { it in -2f..2f })
     }
     val neutral get() = levels.all { it == 100 } && mix == identity && edits.neutral
+    // Keep the selected filter in the editor. Its zero-strength display transform is neutral.
+    fun effective(): Tuning = if (edits.amount == 0) copy(edits=edits.copy(effect=Effect.NONE,amount=100)) else this
     fun withContrast(value: Int) = copy(levels = listOf(value) + levels.drop(1))
     fun lab() = LabSettings(levels, mix != identity, mix.map {
         java.math.BigDecimal(it.toString()).stripTrailingZeros().toPlainString().let { numeric ->

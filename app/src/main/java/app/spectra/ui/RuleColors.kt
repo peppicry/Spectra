@@ -1,5 +1,10 @@
 package app.spectra.ui
 
+import android.content.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -19,7 +24,7 @@ import app.spectra.lab.EffectPicker
 import app.spectra.lab.Group
 import app.spectra.lab.label
 
-private val Variant.title get() = when (this) {
+internal val Variant.title get() = when (this) {
     Variant.BASE -> R.string.rule_base
     Variant.DAY -> R.string.rule_day
     Variant.NIGHT -> R.string.rule_night
@@ -43,6 +48,34 @@ private fun InheritButton(title: String, changed: Boolean, reset: () -> Unit) {
     }
 }
 
+/** Wake at the next local boundary only while the orientation preview is visible. */
+@Composable
+private fun periodNow(times: DayTimes?): Long {
+    if (times == null) return 0L
+    val context = LocalContext.current
+    var now by remember(times) { mutableLongStateOf(System.currentTimeMillis()) }
+    var resumed by remember { mutableStateOf(false) }
+    var zone by remember { mutableStateOf(java.util.TimeZone.getDefault()) }
+    LifecycleResumeEffect(context,times) {
+        fun refresh() { now=System.currentTimeMillis(); zone=java.util.TimeZone.getDefault() }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = refresh()
+        }
+        val filter = IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }
+        ContextCompat.registerReceiver(context,receiver,filter,ContextCompat.RECEIVER_NOT_EXPORTED)
+        refresh()
+        resumed=true
+        onPauseOrDispose { resumed=false; context.unregisterReceiver(receiver) }
+    }
+    LaunchedEffect(times,now,zone,resumed) {
+        if (resumed) {
+            delay((times.period(now,zone).next-System.currentTimeMillis()).coerceAtLeast(1L))
+            now=System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
 @Composable
 internal fun RuleColors(rule: Link, profile: Profile?, initial: AppColors, access: EditorAccess,
                         selected: Variant, select: (Variant) -> Unit, change: (Link) -> Unit) {
@@ -56,8 +89,9 @@ internal fun RuleColors(rule: Link, profile: Profile?, initial: AppColors, acces
     val layers = when (variant) {
         Variant.BASE -> listOf(variant)
         Variant.DAY, Variant.NIGHT -> listOf(Variant.BASE,variant)
-        Variant.PORTRAIT, Variant.LANDSCAPE -> remember(rule.times,variant) {
-            rule.layers(System.currentTimeMillis(),variant == Variant.LANDSCAPE)
+        Variant.PORTRAIT, Variant.LANDSCAPE -> {
+            val now = periodNow(rule.times)
+            remember(now,rule.times,variant) { rule.layers(now,variant == Variant.LANDSCAPE) }
         }
     }
     val choice = rule.resolve(profile,initial,layers)

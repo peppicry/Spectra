@@ -1,5 +1,27 @@
 # Spectra test results
 
+## 0.6.1
+
+Build 16 passed all 187 unit tests. Release lint reported 25 warnings, one suggestion and no errors. The APK has the same package name and signing certificate as 0.6.0 (build 15).
+
+On the emulator, 59 distinct instrumented tests passed across several runs. After the final change to window event delivery, we repeated seven tests covering focus, accessibility, diagnostics, contrast and navigation. All seven passed. We did not repeat the full suite after that change.
+
+### App switching on a phone
+
+The installed APK matched the release file byte for byte. Shizuku reported UID 0. The starting saturation was 1.20.
+
+| Action | Observed result |
+| --- | --- |
+| Open Calculator while the keyboard is visible in Spectra | Calculator reached 0.60 on all three launches. The original matrix returned on each exit. |
+| Switch directly from Calculator to Free Fire MAX | All 24 readings from 1.5 to 62.4 seconds after launch showed 0.00. Returning to Calculator restored 0.60. Going home restored 1.20. |
+| Switch to the game and immediately back to Calculator | No game adjustment appeared in the Calculator samples. All 16 matrix entries matched the starting values after exit. |
+
+These checks covered game startup. Gameplay, a reboot, loss of access, Shizuku with System or ADB shell permissions and direct root access remain untested on this build.
+
+### Navigation
+
+We compared two builds of 0.6.1 on the same phone at 120 Hz with animations set to 0.5×. Across 15 tab switches per layout in each build, the median time to complete the first frame fell from 45.97 to 32.24 ms in Classic and from 48.51 to 30.81 ms in Expressive. All 30 first frames in the final build still exceeded the 8.33 ms frame budget.
+
 ## 0.6.0
 
 Build 15 passed 154 unit tests. Lint reported 27 warnings, one suggestion and no errors. The release APK uses the same signing certificate and requests the same permissions as 0.5.4.

@@ -1,37 +1,21 @@
 package app.spectra.domain
 
+/** inFlight describes the destination, while owner and owned describe the last committed frame. */
 data class Session(val baseline: Int, val owned: Int,
     val beforeColors: Tuning = Tuning(), val ownedColors: Tuning = Tuning(),
-    val owner: String? = null, val inFlight: AppColors? = null) {
-    fun reconcile(actual: AppColors): Session? = when {
-        actual.value == owned && actual.tuning == ownedColors -> copy(inFlight=null)
-        actual == inFlight -> copy(owned=actual.value,ownedColors=actual.tuning,inFlight=null)
-        else -> null
-    }
-}
-data class Plan(val value: Int, val profile: String? = null, val done: Boolean = false)
+    val owner: String? = null, val inFlight: AppColors? = null,
+    val incomingOwner: String? = null, val finishing: Boolean = false) {
+    fun checkpoint(frame: AppColors, destination: String?, finish: Boolean) =
+        copy(inFlight=frame,incomingOwner=destination,finishing=finish)
 
-object Automation {
-    fun target(packageName: String?, locked: Boolean, prefs: Preferences, catalog: Catalog,
-               session: Session?): Plan? {
-        val link = catalog.links[packageName]
-        val profile = link?.takeIf { it.enabled }?.let { catalog.find(it.profile) }
-        if (prefs.automation && locked) {
-            if (session == null) return null
-            return when (prefs.lock) {
-                Lock.KEEP -> null
-                Lock.NEUTRAL -> Plan(100)
-                Lock.RESTORE -> Plan(session.baseline)
-            }
-        }
-        if (prefs.automation && profile != null) return Plan(profile.value, profile.id)
-        if (session == null) return null
-        if (!prefs.automation) return Plan(session.baseline, done = true)
-        val fallback = catalog.find(catalog.standard)
-        return when (prefs.exit) {
-            Exit.PREVIOUS -> Plan(session.baseline, done = true)
-            Exit.NEUTRAL -> Plan(100, done = true)
-            Exit.DEFAULT -> Plan(fallback?.value ?: session.baseline, fallback?.id, true)
-        }
+    fun completedExit(actual: AppColors) = finishing && actual == inFlight
+
+    fun reconcile(actual: AppColors): Session? = when {
+        completedExit(actual) -> null
+        actual.value == owned && actual.tuning == ownedColors ->
+            copy(inFlight=null,incomingOwner=null,finishing=false)
+        actual == inFlight -> copy(owned=actual.value,ownedColors=actual.tuning,owner=incomingOwner ?: owner,
+            inFlight=null,incomingOwner=null,finishing=false)
+        else -> null
     }
 }

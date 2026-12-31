@@ -226,7 +226,8 @@ private fun FavoriteChip(p: Profile, active: Boolean, standard: Boolean, enabled
                 }
             }
             if (withContrast && contrast.selected) {
-                ContrastControl(model,state,contrast,records.prefs.realtime,manual)
+                // Disposing the editor cancels a live trial even when the tab stays cached.
+                if (LocalPageActive.current) ContrastControl(model,state,contrast,records.prefs.realtime,manual)
                 return@Panel
             }
             FactorControl(state.selected, { model.select(it) }, model::finish,state.colors.shellMax,showTitle=!withContrast,entry=manual)
