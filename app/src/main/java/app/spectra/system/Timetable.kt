@@ -82,11 +82,11 @@ class Timetable(private val app: Spectra) {
     }
 
     private fun idle(data: Records): Boolean {
-        if (app.controller.paused.value || app.journal.hasPending || data.prefs.access == Access.DEMO ||
+        if (app.controller.pinned.value != null || app.controller.paused.value || app.journal.hasPending || data.prefs.access == Access.DEMO ||
             app.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
             !app.getSystemService(PowerManager::class.java).isInteractive) return false
         val now = System.currentTimeMillis()
-        val rule = data.catalog.links[focus]?.takeIf { data.prefs.automation && it.active(now) } ?: return true
+        val rule = data.catalog.rules[focus]?.takeIf { data.prefs.automation && it.active(now) } ?: return true
         val state = app.controller.state.value
         val current = AppColors(state.identified ?: return false,state.colors.tuning)
         val landscape = app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE

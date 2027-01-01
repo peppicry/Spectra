@@ -50,11 +50,11 @@ class FocusService : AccessibilityService() {
             }.map {
                 it.connection.online && !it.connection.busy && it.identified != null &&
                     it.connection.write != Write.REFUSED
-            }.distinctUntilChanged(),app.controller.paused) { data, ready, paused ->
-                Triple(data.prefs, data.catalog, ready && data.ready && !paused)
+            }.distinctUntilChanged(),app.controller.paused,app.controller.pinned) { data, ready, paused, pin ->
+                Triple(data.prefs, data.catalog, ready && data.ready && !paused && pin == null)
             }
                 .distinctUntilChangedBy { (p, catalog, ready) ->
-                    listOf(p.automation, p.exit, p.lock, p.settleMs, p.motion, catalog.links,
+                    listOf(p.automation, p.exit, p.lock, p.settleMs, p.motion, catalog.rules,
                         catalog.profiles, catalog.standard, ready)
                 }.collect { (prefs, _, ready) ->
                     withContext(Dispatchers.Main.immediate) {
@@ -93,7 +93,7 @@ class FocusService : AccessibilityService() {
         super.onConfigurationChanged(newConfig)
         if (orientation == newConfig.orientation) return
         orientation = newConfig.orientation
-        if (registered && !locked() && app.repo.state.value.catalog.links[app.timetable.focus]?.rotate == true)
+        if (registered && !locked() && app.repo.state.value.catalog.rules[app.timetable.focus]?.rotate == true)
             schedule()
     }
 
@@ -133,18 +133,18 @@ class FocusService : AccessibilityService() {
         settling = app.launchIO {
             val initial = app.repo.ready()
             if (!immediate) {
-                val rule = initial.catalog.links[candidate?.pkg]
+                val rule = initial.catalog.rules[candidate?.pkg]
                 val wait = rule?.activeDelay(System.currentTimeMillis()) ?: initial.prefs.settleMs
                 delay(remainingSettleMs(wait,started,SystemClock.elapsedRealtime()))
             }
             serial.withLock {
-                fun valid() = mine == revision && !app.controller.paused.value && off == locked()
+                fun valid() = mine == revision && app.controller.pinned.value == null && !app.controller.paused.value && off == locked()
                 if (!valid()) return@withLock
                 val data = app.repo.ready()
                 val saved = app.repo.session()
                 val observed = batch?.latest ?: candidate
                 val target = when {
-                    off || !data.prefs.automation || data.catalog.links.values.none { it.enabled } -> null
+                    off || !data.prefs.automation || data.catalog.rules.values.none { it.enabled } -> null
                     else -> {
                         val owner = confirmedFocus(app.timetable.focus, saved != null, observed,
                             read = { app.controller.windowFocus(observed?.display) },
@@ -162,7 +162,7 @@ class FocusService : AccessibilityService() {
                         owner ?: return@withLock
                     }
                 }
-                val rule = data.catalog.links[target]
+                val rule = data.catalog.rules[target]
                 val targetDelay = rule?.activeDelay(System.currentTimeMillis())
                 if (!off && !immediate && targetDelay != null && target != candidate?.pkg) {
                     delay(remainingSettleMs(targetDelay,started,SystemClock.elapsedRealtime()))
@@ -204,7 +204,7 @@ class FocusService : AccessibilityService() {
                     if (session == null && !off && data.schedule.isNotEmpty()) app.timetable.retryDeferred()
                     return@withLock
                 }
-                execute(plan,actual,session,display.colors,::valid)
+                execute(plan,actual,session,display.colors,Adjustment.from(display.connection),::valid)
             }
         }
     }
@@ -213,7 +213,7 @@ class FocusService : AccessibilityService() {
     private fun motionAllowed() = try { ValueAnimator.areAnimatorsEnabled() } catch (_: NoSuchMethodError) { true }
 
     private suspend fun execute(plan: AppPlan, start: AppColors, original: Session?, status: ColorStatus,
-                                valid: () -> Boolean) {
+                                initial: Adjustment?, valid: () -> Boolean) {
         // A superseded fade can leave us at an intermediate, unapproved point.
         // Go straight to the next verified endpoint in that case.
         val duration = if (plan.duration > 0 && motionAllowed() &&
@@ -252,8 +252,7 @@ class FocusService : AccessibilityService() {
                 val checkpoint = (session ?: base).checkpoint(frame,next.owner,committed == null)
                 app.repo.session(checkpoint)
                 lastWrite = SystemClock.elapsedRealtime()
-                val ok = if (final) app.controller.apply(frame.value,plan.profile,expected=previous.value,
-                    tuning=frame.tuning,expectedColors=previous.tuning,automatic=true,guard=valid)
+                val ok = if (final) app.controller.finishRule(frame,plan.profile,previous,initial,valid)
                 else app.controller.applyStep(fade,i,previous,valid)
                 latency = (SystemClock.elapsedRealtime()-lastWrite).coerceIn(150,3000)
                 val display = app.controller.state.value

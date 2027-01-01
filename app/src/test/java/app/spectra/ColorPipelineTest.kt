@@ -23,6 +23,89 @@ class ColorPipelineTest {
         override fun approved(tuning: Tuning) = tuning.neutral || tuning in confirmed
         override fun approve(tuning: Tuning) { confirmed += tuning }
     }
+    @Test fun historySkipsTransitionFramesAndExternalChangesReleaseThePin() = runTest {
+        val port = Port()
+        val ctrl = DisplayController(backgroundScope,{},{},Journal()){port}
+        ctrl.connect(Access.SYSTEM)
+        val start = Adjustment.from(ctrl.state.value.connection)!!
+        val fade = AppFade(AppColors(120,Tuning()),AppColors(60,Tuning()),3)
+        assertTrue(ctrl.applyStep(fade,1,fade.start){true})
+        assertTrue(ctrl.finishRule(fade.end,null,fade.frame(1),start){true})
+        assertEquals(listOf(120,60),ctrl.timeline.value.points.map { it.adjustment.value })
+        assertEquals(ColorSource.APP,ctrl.source.value)
+        assertTrue(ctrl.recall(0,ctrl.timeline.value))
+        assertEquals(120,port.config.factor)
+        assertTrue(ctrl.pinProfile(defaults()[5]))
+        port.config = Composition(base)
+        ctrl.inspect()
+        assertNull(ctrl.pinned.value)
+        assertEquals(ColorSource.OBSERVED,ctrl.source.value)
+    }
+
+    @Test fun hybridRoutesOnlyShellActionsAndRollsBackOnTimeout()=runTest {
+        val port=Port()
+        val journal=Journal()
+        val routed=mutableListOf<ColorRequest>()
+        val ctl=DisplayController(backgroundScope,{},{},journal,auxiliary={link,_ ->
+            assertEquals(1000,link.uid)
+            ShellColors { op-> routed+=op; port.query(op) }
+        }) {port}
+        ctl.connect(Access.SYSTEM)
+        assertTrue(ctl.state.value.colors.hybrid)
+        assertTrue(ctl.state.value.colors.matrix)
+        assertTrue(ctl.setLayer("my.target",40))
+        assertTrue(routed.any {it is ColorRequest.Layer})
+        assertTrue(ctl.apply(160))
+        assertEquals(160,port.config.factor)
+        assertTrue(ctl.previewNative(NativeColors(1,16,1)))
+        assertTrue(journal.pendingNative?.hybrid==true)
+        advanceTimeBy(13000)
+        assertNull(journal.pendingNative)
+        assertEquals(NativeColors(1,9,null),port.native)
+        assertFalse(routed.any {it is ColorRequest.Screen || it is ColorRequest.Report})
+    }
+    @Test fun lostCompanionCannotFallBackToSystemForRecovery()=runTest {
+        val port=Port()
+        val journal=Journal()
+        val main=ColorPipeline(port,port,journal,0) {_,_->ShellColors { port.query(it) }}
+        main.probe()
+        main.previewNative(NativeColors(1,16,1))
+        assertTrue(ColorPipeline(port,port,journal,0).probe().recoveryPending)
+        assertNotNull(journal.pendingNative)
+        assertEquals(16,port.native.level)
+        main.probe()
+        assertNull(journal.pendingNative)
+        assertEquals(9,port.native.level)
+    }
+    @Test fun pinStopsAutomationUntilManualRelease()=runTest {
+        val port=Port()
+        val ctl=DisplayController(backgroundScope,{},{},Journal()){port}
+        ctl.connect(Access.SYSTEM)
+        assertTrue(ctl.pinProfile(defaults()[5]))
+        assertEquals("preset5",ctl.pinned.value)
+        assertFalse(ctl.apply(133,automatic=true))
+        assertEquals(0,port.config.factor)
+        ctl.releasePin()
+        assertTrue(ctl.apply(130,automatic=true))
+        assertTrue(ctl.pinProfile(defaults()[2]))
+        assertTrue(ctl.apply(127))
+        assertNull(ctl.pinned.value)
+    }
+    @Test fun verifiedHistorySupportsUndoAndRedoAndRejectsExternalChanges()=runTest {
+        val port=Port()
+        val ctl=DisplayController(backgroundScope,{},{},Journal()){port}
+        ctl.connect(Access.SYSTEM)
+        assertTrue(ctl.apply(145))
+        val snapshot=ctl.timeline.value
+        assertTrue(ctl.recall(0,snapshot))
+        assertEquals(120,port.config.factor)
+        assertFalse(ctl.recall(1,snapshot))
+        assertTrue(ctl.recall(1,ctl.timeline.value))
+        assertEquals(145,port.config.factor)
+        port.config=Composition(base.copy(saturation=118))
+        assertFalse(ctl.recall(0,ctl.timeline.value))
+        assertEquals(118,port.config.factor)
+    }
     @Test fun interruptedFadeCanResume() = runTest {
         val port = Port()
         val journal = Journal().apply { approve(red) }

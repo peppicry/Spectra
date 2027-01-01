@@ -86,7 +86,7 @@ internal fun proof(sample: Sample?, reference: Reference,grade: Grade,mark: Bool
 @Composable
 internal fun PhotoSplit(left: Frame?, right: Frame?, fraction: Float, change: (Float) -> Unit,
                         labelA: String,labelB: String,chooseA: () -> Unit,chooseB: () -> Unit,
-                        saturation: Int?,fit: Boolean,modifier: Modifier) {
+                        saturation: Int?,fit: Boolean,modifier: Modifier, menus: Boolean = true) {
     val description = s(R.string.compare_divider)
     val color = Color.Black.copy(alpha=.78f)
     val filter = remember(saturation) {
@@ -138,7 +138,8 @@ internal fun PhotoSplit(left: Frame?, right: Frame?, fraction: Float, change: (F
                     Row(Modifier.padding(start=12.dp,end=8.dp).heightIn(min=38.dp),verticalAlignment=Alignment.CenterVertically) {
                         Text(text,Modifier.weight(1f,false),maxLines=1,overflow=TextOverflow.Ellipsis,
                             style=MaterialTheme.typography.labelLarge)
-                        Glyph(R.drawable.ic_expand_more,modifier=Modifier.size(18.dp))
+                        if (menus) Glyph(R.drawable.ic_expand_more,modifier=Modifier.size(18.dp))
+                        else Spacer(Modifier.width(4.dp))
                     }
                 }
             }

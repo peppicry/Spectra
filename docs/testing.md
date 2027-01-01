@@ -1,5 +1,32 @@
 # Spectra test results
 
+## 0.7.0
+
+Build 17 passed 202 unit tests, including two for Spectra Shell. Release lint reported 25 warnings, one suggestion and no errors in Spectra. It found no issues in the companion. Both APKs use the same signing certificate as Spectra 0.6.1.
+
+### On a phone
+
+We installed 0.7.0 over 0.6.1 without clearing app data. The initial test exposed a problem with removing the last ambient light assignment. You can now save an empty plan without starting the service. We installed the corrected APK, compared both installed packages with the release files by SHA-256 and repeated the light test.
+
+| Check | Result |
+| --- | --- |
+| Light sensor with Shizuku in ADB shell mode | At 4 lx, the low light rule selected Vibrant. Saturation changed from 1.45 to 1.20. |
+| History | Undo returned to 1.45. Redo returned to 1.20. After the final undo, all 16 matrix entries matched the starting values. |
+| Remove the last light rule | After stopping the service, choosing None and saving, all three bands were empty on reopening. The service stayed off. |
+| HSL preview and guided calibration | The preview changed while the system matrix stayed the same. We left calibration without applying it. |
+| Edit Home | Reordered blocks, changed visibility and canceled. Reopening showed the original layout. |
+| Return to the launcher | The original display matrix and all five Android color settings we checked were unchanged. |
+
+Android recorded one janky frame out of 458 while scrolling the app group editor and nine out of 323 while dragging the HSL controls and comparison divider. The sampled frame intervals in both runs corresponded to 120 Hz. Some interactions were slower. Moving blocks and toggling options on Home produced five janky frames out of 72. These are short samples taken with ADB input.
+
+The companion opened and requested its own Shizuku authorization. We tested the two connections with simulated transports. Simultaneous System and ADB shell access on a phone still needs verification. We also did not test changing light conditions, a reboot or the overlay on a physical phone in this round.
+
+### On the emulator
+
+64 distinct instrumented tests passed across multiple runs during development. Five covered the new tools. We ran those five in Portuguese at 411 dp and German at 320 dp with 130% font size. After fixing language cleanup in the test fixture, we repeated the three affected tests together. We did not rerun the full suite after the light rule fix.
+
+We moved and minimized the floating panel, returned to the launcher and closed the panel. Its service stopped. Installing the signed evaluation build over 0.6.1 preserved a disabled real-time adjustment setting.
+
 ## 0.6.1
 
 Build 16 passed all 187 unit tests. Release lint reported 25 warnings, one suggestion and no errors. The APK has the same package name and signing certificate as 0.6.0 (build 15).

@@ -1,0 +1,8 @@
+<resources>
+    <string name="note">No Shizuku, selecione ADB Shell para o Spectra Shell e System para o Spectra. Este auxiliar controla os filtros de cor do Android.</string>
+    <string name="grant">Autorizar Shizuku</string>
+    <string name="off">Inicie o Shizuku</string>
+    <string name="need">Autorização necessária</string>
+    <string name="route">UID %1$d · Selecione ADB Shell</string>
+    <string name="retry">Tentar de novo</string>
+</resources>

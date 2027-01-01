@@ -9,14 +9,14 @@ sealed class ColorRequest(private vararg val tokens: String) {
     object Report : ColorRequest("/system/bin/dumpsys","color_display")
     object Help : ColorRequest("/system/bin/cmd","color_display","help")
     object Mode : ColorRequest("/system/bin/getprop","persist.sys.sf.native_mode")
-    class Setting(user: Int, key: DisplaySetting, write: Boolean = false, value: Int? = null) :
+    class Setting(user: Int, val key: DisplaySetting, val write: Boolean = false, val value: Int? = null) :
         ColorRequest(*key.arguments(user,write,value))
     class Coefficients(linear: Boolean) : ColorRequest("/system/bin/cmd","overlay","lookup","android",
         "android:array/config_reduceBrightColorsCoefficients" + if (linear) "" else "Nonlinear")
-    class Relative(percent: Int) : ColorRequest("/system/bin/cmd","color_display","set-saturation",percent.toString()) {
+    class Relative(val percent: Int) : ColorRequest("/system/bin/cmd","color_display","set-saturation",percent.toString()) {
         init { require(percent in 0..100) }
     }
-    class Layer(pkg: String, percent: Int) : ColorRequest("/system/bin/cmd","color_display","set-layer-saturation",
+    class Layer(val pkg: String, val percent: Int) : ColorRequest("/system/bin/cmd","color_display","set-layer-saturation",
         percent.toString(),TintReport.OWNER,pkg) {
         init { require(percent in 0..100 && pkg.length <= 255 && TintReport.packageName.matches(pkg)) }
     }
@@ -48,7 +48,8 @@ data class ColorStatus(
     val perApp: Boolean = false,
     val layers: Map<String,Int> = emptyMap(),
     val native: NativeColors? = null,
-    val base: DisplayBase? = null
+    val base: DisplayBase? = null,
+    val hybrid: Boolean = false
 ) {
     fun readable(tuning: Tuning) = tuning.readable(base ?: DisplayBase(100,1f))
     fun snap(value: Int) = shellMax?.let { RelativeSaturation.snap(value,it) } ?: value
@@ -103,10 +104,18 @@ class ColorFailure(val reason: Problem) : Exception()
 
 /** All calls are serialized by DisplayController, including reads during automation. */
 class ColorPipeline(private val device: Transport, private val port: ColorPort,
-                    private val journal: ColorStore, private val user: Int) : Transport {
+                    private val journal: ColorStore, private val user: Int,
+                    private val auxiliary: (suspend (Connection,Transport) -> ShellColors?)? = null) : Transport {
     var status = ColorStatus()
         private set
     private var shell = false
+    private var second: ShellColors? = null
+    private val hasShell get() = shell || second!=null
+    // Never replay a failed auxiliary write on a different route.
+    private suspend fun shellQuery(request: ColorRequest): String {
+        val route=second
+        return if(route==null) port.query(request) else route.query(request)
+    }
     private var access: RecoveryAccess? = null
     private var relativeAvailable = false
     private var layersAvailable = false
@@ -136,11 +145,14 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
         if (journal.recoveryAccess?.matches(link) == false)
             return link.copy(recoveryPending = true, problem = Problem.WRONG_UID)
         shell = link.uid == 2000
-        if (shell && !readOnly) native = safely { nativeState() }
-        if (!readOnly && shell && journal.pendingNative != null && native != null) {
+        second = if (!shell && link.uid==1000) auxiliary?.invoke(link,device) else null
+        val trial=journal.pendingNative
+        if(trial!=null && trial.hybrid!=(second!=null)) return link.copy(recoveryPending=true,problem=Problem.WRONG_UID)
+        if (hasShell && !readOnly) native = safely { nativeState() }
+        if (!readOnly && hasShell && journal.pendingNative != null && native != null) {
             safely { endNative(false) }
         }
-        val help = safely { port.query(ColorRequest.Help) }.orEmpty()
+        val help = safely { shellQuery(ColorRequest.Help) }.orEmpty()
         relativeAvailable = help.contains("set-saturation ")
         layersAvailable = help.contains("set-layer-saturation ")
         val read = observe(inspecting = readOnly)
@@ -160,7 +172,8 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             percent = config?.percent ?: 100,
             perApp = layersAvailable && info != null,
             layers = info?.layers.orEmpty(),
-            native = native?.takeIf { shell && config?.tuning?.neutral == true && info?.strength != null }
+            hybrid = second!=null,
+            native = native?.takeIf { hasShell && config?.tuning?.neutral == true && info?.strength != null }
         )
     }
 
@@ -205,7 +218,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     suspend fun inspect() = observe(inspecting=true)
 
     private suspend fun observe(inspecting: Boolean): Reading {
-        if (shell && inspecting) native = safely { nativeState() }
+        if (hasShell && inspecting) native = safely { nativeState() }
         val info = report()
         val gain = dim(info)
         val text = safely { port.query(ColorRequest.Screen) }.orEmpty()
@@ -222,7 +235,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     }
 
     private suspend fun setting(key: DisplaySetting): Int? {
-        val raw = port.query(ColorRequest.Setting(user,key)).trim()
+        val raw = shellQuery(ColorRequest.Setting(user,key)).trim()
         if (raw == "null") return null
         return raw.toIntOrNull()?.takeIf { it in 0..key.max } ?: throw ColorFailure(Problem.UNREADABLE)
     }
@@ -244,7 +257,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
                 if (restoring) continue
                 throw ColorFailure(Problem.EXTERNAL)
             }
-            port.query(ColorRequest.Setting(user,key,true,to[key]))
+            shellQuery(ColorRequest.Setting(user,key,true,to[key]))
         }
     }
 
@@ -274,7 +287,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
     suspend fun previewNative(target: NativeColors): Reading {
         val before = status.native ?: throw ColorFailure(Problem.DENIED)
         val reference = current ?: throw ColorFailure(Problem.FILTER)
-        if (!shell || journal.pendingNative != null || before == target ||
+        if (!hasShell || journal.pendingNative != null || before == target ||
             DisplaySetting.entries.any { it.panel && (target[it] == null) != (before[it] == null) } ||
             nativeState() != before || !reference.matches(MatrixReader.raw(port.query(ColorRequest.Screen))))
             throw ColorFailure(Problem.EXTERNAL)
@@ -286,7 +299,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
                     throw ColorFailure(Problem.UNSAFE)
             }
         }
-        journal.pendingNative = NativeTrial(before,target,reference, requireNotNull(access))
+        journal.pendingNative = NativeTrial(before,target,reference, requireNotNull(access),second!=null)
         try {
             changeSettings(before,target)
             // The service's effective dim strength can differ from the stored slider position.
@@ -299,7 +312,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
 
     suspend fun endNative(keep: Boolean): Reading {
         val trial = journal.pendingNative ?: throw ColorFailure(Problem.EXTERNAL)
-        if (!shell || trial.access != null && trial.access != access) throw ColorFailure(Problem.DENIED)
+        if (!hasShell || trial.hybrid!=(second!=null) || trial.access != null && trial.access != access) throw ColorFailure(Problem.DENIED)
         val currentKeys = nativeState()
         val conflict = DisplaySetting.entries.any {
             currentKeys[it] != trial.test[it] && currentKeys[it] != trial.previous[it]
@@ -329,7 +342,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             status = status.copy(layers = before.layers)
             throw ColorFailure(Problem.EXTERNAL)
         }
-        port.query(request)
+        shellQuery(request)
         val after = report() ?: throw ColorFailure(Problem.UNREADABLE)
         status = status.copy(layers = after.layers)
         if ((after.layers[pkg] ?: 100) != percent) throw ColorFailure(Problem.MISMATCH)
@@ -391,7 +404,7 @@ class ColorPipeline(private val device: Transport, private val port: ColorPort,
             if (value > max || old == null) throw ColorFailure(Problem.SHELL_RANGE)
             val requested = RelativeSaturation.percent(value,max)
             val next = old.copy(percent = requested)
-            transition(old,next) { port.query(ColorRequest.Relative(requested)) }
+            transition(old,next) { shellQuery(ColorRequest.Relative(requested)) }
         } else if (old != null && (!old.tuning.neutral || journal.pendingChange != null)) {
             val next = old.copy(base = old.base.copy(saturation = value))
             if (!next.tuning.neutral && !next.readable()) throw ColorFailure(Problem.UNSAFE)

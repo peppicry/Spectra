@@ -96,7 +96,7 @@ fun InlineValue(title: String, value: Int, unit: Scale, color: Color, max: Int =
 /** The thumb follows the gesture directly. Only an explicit reset animates the track. */
 @Composable
 fun FactorSlider(title: String, value: Int, tint: Color, modifier: Modifier = Modifier,
-                 resetKey: Int = 0, finish: () -> Unit = {}, maximum: Int = 200, change: (Int) -> Unit) {
+                 resetKey: Int = 0, finish: () -> Unit = {}, maximum: Int = 200, enabled: Boolean = true, change: (Int) -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val dragging by interactions.collectIsDraggedAsState()
     val pulse = feedback()
@@ -124,8 +124,8 @@ fun FactorSlider(title: String, value: Int, tint: Color, modifier: Modifier = Mo
             change(n)
         }
     },modifier.heightIn(min=48.dp).semantics { contentDescription = title; stateDescription = label },
-        enabled = maximum > 0, interactionSource = interactions, onValueChangeFinished = finish, colors = colors,track = { state ->
-            SliderDefaults.Track(sliderState = state,colors = colors,modifier = Modifier.drawWithContent {
+        enabled = enabled && maximum > 0, interactionSource = interactions, onValueChangeFinished = finish, colors = colors,track = { state ->
+            SliderDefaults.Track(sliderState = state,enabled=enabled && maximum > 0,colors = colors,modifier = Modifier.drawWithContent {
                 drawContent()
                 if (maximum > 100 && abs(visible - 100f) > 6f) drawCircle(
                     if (visible > 100f) marker.copy(alpha=.65f) else point.copy(alpha=.75f),2.dp.toPx(),

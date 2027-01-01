@@ -13,6 +13,7 @@ import rikka.shizuku.Shizuku
 class Spectra : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val repo by lazy { Repository(this, scope) }
+    internal val hybrid by lazy { Hybrid(this) }
     val journal by lazy { ScreenJournal(this) }
     val timetable by lazy { Timetable(this) }
     internal val accessibilityRecovery by lazy { AccessibilityRecovery(this) }
@@ -26,6 +27,7 @@ class Spectra : Application() {
             onResumeFade = { frame,restored ->
                 repo.resumeFade(AppColors(frame.value,frame.tuning),AppColors(restored.value,restored.tuning))
             },
+            auxiliary = { link, main -> hybrid.open(link,main) },
             user = android.os.Process.myUserHandle().hashCode(),
             cancelBoot = { launchIO { cancelBootProfile() } },
             manualChange = { timetable.manual() },
@@ -50,6 +52,14 @@ class Spectra : Application() {
         super.onCreate()
         integrations()
         timetable.observe()
+        // Stop holding a profile that was removed, including during a backup import.
+        launchIO {
+            controller.pinned.collectLatest { id ->
+                if (id == null) return@collectLatest
+                repo.state.first { it.ready && it.catalog.find(id) == null }
+                if (controller.pinned.value == id) controller.releasePin()
+            }
+        }
         updates.start()
         Shizuku.addBinderDeadListener {
             // A replacement may have arrived before this main-thread notification.

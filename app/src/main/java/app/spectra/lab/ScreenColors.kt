@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 fun ScreenColors(model: MainModel, records: Records, fromLab: Boolean, close: () -> Unit) {
     val display by model.display.collectAsStateWithLifecycle()
     display.colors.native?.let {
-        if (!fromLab) {
+        if (!fromLab && !display.colors.hybrid) {
             AndroidFilters(model,display,it,close)
             return
         }

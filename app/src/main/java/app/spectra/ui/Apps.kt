@@ -31,7 +31,7 @@ import app.spectra.domain.*
 import app.spectra.system.FocusService
 import kotlinx.coroutines.*
 
-private data class Installed(val pkg: String, val name: String, val system: Boolean)
+internal data class Installed(val pkg: String, val name: String, val system: Boolean)
 
 @Suppress("DEPRECATION")
 private fun loadApps(ctx: Context): List<Installed> {
@@ -87,7 +87,18 @@ fun AutomationPanel(model: MainModel, prefs: Preferences) {
 }
 
 @Composable
-fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -> Unit) {
+internal fun installedIcon(pkg: String, icons: LruCache<String, ImageBitmap>, reload: Int): ImageBitmap? {
+    val context = LocalContext.current
+    val image by produceState(remember(pkg,icons) { icons.get(pkg) },pkg,icons,reload) {
+        value = icons.get(pkg) ?: withContext(Dispatchers.IO) { runCatching {
+            context.packageManager.getApplicationIcon(pkg).toBitmap(108,108).asImageBitmap()
+        }.getOrNull() }?.also { icons.put(pkg,it) }
+    }
+    return image
+}
+
+@Composable
+fun Apps(model: MainModel, data: Records, assigning: String?, requestGroups: Boolean = false, consumed: () -> Unit = {}, finishAssign: () -> Unit) {
     val ctx = LocalContext.current
     val display by model.display.collectAsStateWithLifecycle()
     val colors = display.colors
@@ -127,12 +138,15 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
     val catalog = data.catalog
     val profiles = remember(catalog.profiles) { catalog.profiles.associateBy { it.id } }
     val forced = profiles[assigning]
-    val now = rememberRuleTime(catalog.links)
-    val rows = remember(apps,query,configured,status,system,catalog.links,colors.layers,now) {
+    var groups by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(requestGroups) { if (requestGroups) { groups=true; consumed() } }
+    if (groups) GroupSheet(model,catalog,apps.orEmpty(),icons,reload) { groups=false }
+    val now = rememberRuleTime(catalog.rules)
+    val rows = remember(apps,query,configured,status,system,catalog.rules,colors.layers,now) {
         val term = query.trim()
         apps.orEmpty().filter {
-            val assigned = it.pkg in catalog.links || it.pkg in colors.layers
-            val rule = catalog.links[it.pkg]
+            val assigned = it.pkg in catalog.rules || it.pkg in colors.layers
+            val rule = catalog.rules[it.pkg]
             val paused = rule != null && !rule.active(now)
             (system || !it.system || assigned || term.isNotEmpty()) &&
                 (!configured || assigned && when (status) { 1 -> !paused; 2 -> paused; else -> true }) &&
@@ -149,6 +163,7 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { AutomationPanel(model,data.prefs) }
+        item { StudioTile(Tool.GROUPS,Modifier.fillMaxWidth(),catalog.groups.size.takeIf { it>0 }?.toString()) { groups=true } }
         item {
             Column(Modifier.fillMaxWidth().padding(top=6.dp,bottom=4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -182,7 +197,7 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
                             }) else null)
                     }
                 }
-                Reveal(configured && catalog.links.isNotEmpty()) {
+                Reveal(configured && catalog.rules.isNotEmpty()) {
                     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         listOf(R.string.rule_running,R.string.rule_paused).forEachIndexed { index, label ->
                             val selected = status == index+1
@@ -195,20 +210,16 @@ fun Apps(model: MainModel, data: Records, assigning: String?, finishAssign: () -
         if (apps == null) item { LoadingBar() }
         else if (rows.isEmpty()) item { EmptyNotice(R.string.no_apps,R.drawable.ic_search) }
         items(rows, key = { it.pkg }, contentType = { "installed" }) { row ->
-            val link = catalog.links[row.pkg]
+            val link = catalog.rules[row.pkg]
             val layer = colors.layers[row.pkg]
             val profile = profiles[link?.profile]
-            val bitmap by produceState(remember(row.pkg,icons) { icons.get(row.pkg) },row.pkg,icons,reload) {
-                value = icons.get(row.pkg) ?: withContext(Dispatchers.IO) { runCatching {
-                    ctx.packageManager.getApplicationIcon(row.pkg).toBitmap(108,108).asImageBitmap()
-                }.getOrNull() }?.also { icons.put(row.pkg,it) }
-            }
+            val bitmap = installedIcon(row.pkg, icons, reload)
             AppRow(row.name,row.pkg,bitmap,profile,layer,link?.active(now),onToggle={ on ->
                 if (link != null) model.profiles { c ->
-                    val latest = c.links[row.pkg]
-                    if (latest == null) c else c.setLink(row.pkg,latest.copy(enabled=on,pauseUntil=0))
+                    c.toggleMember(row.pkg,on)
                 }
             },customized=link?.changes?.isNotEmpty()==true,
+                canToggle=row.pkg in catalog.links || catalog.groupFor(row.pkg)?.enabled != false,
                 paused=link != null && link.enabled && link.pauseUntil>now) {
                 if (forced == null) pkg = row.pkg
                 else associate(row.pkg, forced.id.takeUnless { link?.profile == forced.id })
@@ -254,7 +265,7 @@ internal fun rememberRuleTime(links: Map<String,Link>): Long {
 @Composable
 internal fun AppRow(name: String, pkg: String, bitmap: ImageBitmap?, profile: Profile?, layer: Int?,
                     linked: Boolean?, onToggle: (Boolean) -> Unit,
-                    customized: Boolean = false, paused: Boolean = false, choose: () -> Unit) {
+                    customized: Boolean = false, paused: Boolean = false, canToggle: Boolean = true, choose: () -> Unit) {
     val styled = expressive
     val assigned = linked != null || layer != null
     val accent = profile?.let { rgb(it.color) } ?: cs.primary
@@ -295,7 +306,7 @@ internal fun AppRow(name: String, pkg: String, bitmap: ImageBitmap?, profile: Pr
     }, trailingContent = {
         if (linked != null) {
             val description = s(R.string.link_enabled,name)
-            SpectraSwitch(linked,onToggle,Modifier.semantics { contentDescription = description })
+            SpectraSwitch(linked,onToggle,Modifier.semantics { contentDescription = description }, enabled=canToggle)
         } else if (source != null) AppAddMark(source)
         else Glyph(R.drawable.ic_add,s(R.string.choose))
     },colors=ListItemDefaults.colors(containerColor=fill),

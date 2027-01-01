@@ -1,0 +1,8 @@
+<resources>
+    <string name="note">Wähle in Shizuku ADB-Shell für Spectra Shell und System für Spectra. Diese App steuert die Android-Farbfilter für Spectra.</string>
+    <string name="grant">Shizuku erlauben</string>
+    <string name="off">Starte Shizuku</string>
+    <string name="need">Berechtigung erforderlich</string>
+    <string name="route">UID %1$d · ADB-Shell auswählen</string>
+    <string name="retry">Erneut versuchen</string>
+</resources>

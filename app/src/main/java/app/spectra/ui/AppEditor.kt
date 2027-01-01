@@ -171,6 +171,16 @@ internal fun AppEditorPanel(model: MainModel, records: Records, pkg: String, nam
 
     Column(Modifier.fillMaxWidth().fillMaxHeight(.96f).imePadding().padding(horizontal=16.dp)
         .testTag("appEditor")) {
+        catalog.groupFor(pkg)?.let { group ->
+            val name = catalog.find(group.profile)?.title()
+            val info = when {
+                !rule.empty -> s(R.string.own_rule)
+                !group.enabled || pkg in group.muted -> s(R.string.group_idle)
+                else -> name
+            }
+            Text(listOfNotNull(s(R.string.member_of, group.name),info).joinToString(" · "),
+                style=MaterialTheme.typography.labelMedium,color=cs.primary)
+        }
         Row(Modifier.fillMaxWidth().heightIn(min=56.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             if (icon != null) Image(icon,null,Modifier.size(42.dp))

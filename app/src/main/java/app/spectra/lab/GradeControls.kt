@@ -44,6 +44,7 @@ internal fun GradeControls(grade: Grade, loaded: LoadedCube?, change: (Grade) ->
         }
     }
     Text(s(R.string.compare_advanced_note),style=MaterialTheme.typography.bodySmall,color=cs.onSurfaceVariant)
+    HueEditor(grade,change)
     val color = cs.primary
     val grid = cs.outlineVariant
     Canvas(Modifier.fillMaxWidth().padding(vertical=12.dp).height(90.dp)) {
@@ -82,7 +83,7 @@ internal fun GradeControls(grade: Grade, loaded: LoadedCube?, change: (Grade) ->
         val matrix = loaded.matrix
         Text(loaded.data.size.toString()+"³ · "+s(if (matrix==null) R.string.cube_local else R.string.cube_exact),
             style=MaterialTheme.typography.bodySmall)
-        if (matrix != null) Button({ convert(matrix) },Modifier.fillMaxWidth()) { Text(s(R.string.cube_convert)) }
+        if (matrix != null && grade.bands == plainBands) Button({ convert(matrix) },Modifier.fillMaxWidth()) { Text(s(R.string.cube_convert)) }
         TextButton({ load(null) },Modifier.fillMaxWidth()) { Text(s(R.string.cube_remove)) }
     }
     TextButton({ load(null); change(Grade()); error=false },Modifier.fillMaxWidth(),enabled=!grade.clear || error) {

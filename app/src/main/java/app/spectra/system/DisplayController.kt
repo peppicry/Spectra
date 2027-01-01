@@ -34,6 +34,7 @@ class DisplayController(
     private val onAutoApplied: suspend (String) -> Unit = onApplied,
     private val onHistoryFailure: () -> Unit = {},
     private val onResumeFade: suspend (Adjustment, Adjustment) -> Unit = { _,_ -> },
+    private val auxiliary: (suspend (Connection,Transport) -> ShellColors?)? = null,
     private val factory: (Access) -> Transport = {
         when (it) {
             Access.ROOT -> RootAccess()
@@ -48,6 +49,36 @@ class DisplayController(
     private val receipts = journal as? AdjustmentStore
     private val held = MutableStateFlow(receipts?.pause != null)
     val paused = held.asStateFlow()
+    private val pin = MutableStateFlow<String?>(null)
+    val pinned = pin.asStateFlow()
+    private val trail = MutableStateFlow(ColorTimeline())
+    val timeline = trail.asStateFlow()
+    private val origin = MutableStateFlow(ColorSource.OBSERVED)
+    val source = origin.asStateFlow()
+    private val gesture = AtomicLong()
+    private var trialStart: Adjustment? = null
+    fun releasePin() { pin.value = null }
+    suspend fun pinProfile(profile: Profile) = applyChecked(profile.value,profile.id,null,profile.tuning,null,
+        false,null,null,ColorSource.PIN)
+
+    suspend fun recall(index: Int, snapshot: ColorTimeline): Boolean {
+        supersedeBoot()
+        stopRealtime()
+        return lock.withLock {
+            val current = snapshot.current ?: return@withLock false
+            val target = snapshot.points.getOrNull(index)?.adjustment ?: return@withLock false
+            if (snapshot !== trail.value || held.value || target.access != current.access ||
+                current != Adjustment.from(state.value.connection) || trialOrigin != null ||
+                state.value.colors.snap(target.value) != target.value) return@withLock false
+            val ok = perform(target.value,null,generation.get(),null,current.value,target.tuning,current.tuning,
+                sourceHint=ColorSource.HISTORY, reference=current)
+            if (ok) {
+                trail.value = snapshot.move(index)
+                changes.update { it.copy(selected=target.value) }
+            }
+            ok
+        }
+    }
     private val history = MutableStateFlow<List<DisplayEvent>>(emptyList())
     val events = history.asStateFlow()
     private fun record(kind: EventKind, value: Int? = null) {
@@ -70,11 +101,11 @@ class DisplayController(
     private val pipeline get() = transport as? ColorPipeline
     private fun port(mode: Access): Transport {
         val raw = factory(mode)
-        return if (raw is ColorPort && journal != null) ColorPipeline(raw,raw,journal,user) else raw
+        return if (raw is ColorPort && journal != null) ColorPipeline(raw,raw,journal,user,auxiliary) else raw
     }
     private fun Connection.observed(r: Reading) = copy(read = r,colors = pipeline?.status ?: colors)
     @Volatile private var realtimeBase: Int? = null
-    private data class Request(val value: Int, val token: Long, val epoch: Long, val baseline: Int?)
+    private data class Request(val value: Int, val token: Long, val epoch: Long, val baseline: Int?, val gesture: Long)
     private val latest = Channel<Request>(Channel.CONFLATED)
 
     init {
@@ -82,7 +113,7 @@ class DisplayController(
             for (item in latest) {
                 lock.withLock {
                     if (item.epoch == generation.get() && item.token == sequence.get()) {
-                        perform(item.value, null, item.epoch, item.baseline)
+                        perform(item.value, null, item.epoch, item.baseline, drag=item.gesture)
                     }
                 }
                 delay(100)
@@ -91,6 +122,8 @@ class DisplayController(
     }
 
     fun disconnect() {
+        releasePin()
+        origin.value = ColorSource.OBSERVED
         countdown?.cancel()
         generation.incrementAndGet()
         sequence.incrementAndGet()
@@ -187,6 +220,11 @@ class DisplayController(
             if (generation.get() != epoch) return false
             val read = actual.read
             val lost = link.online && !actual.online
+            if (lost || !link.local && read.value != null &&
+                (read.value != old.identified || actual.colors.tuning != old.colors.tuning)) {
+                releasePin()
+                origin.value = ColorSource.OBSERVED
+            }
             changes.update {
                 if (generation.get() != epoch) return@update it
                 val follow = it.selected == (old.current ?: 100) && read.value != null
@@ -280,6 +318,7 @@ class DisplayController(
                     (found.local || found.read.value != null && found.read.value == old.confirmed)
                 // A new connection can read successfully after a refused command. Never
                 // report the refusal as a property of that new session, or infer write access.
+                if (!keep && !recoveryOnly) { releasePin(); this@DisplayController.origin.value=ColorSource.OBSERVED }
                 val resetFailure = !serviceEvent && prior.connection.write == Write.REFUSED && found.online && found.usable
                 val status = if (keep && found.online && !resetFailure) found.copy(write = prior.connection.write) else found
                 val draft = old.selected != prior.selected || same && old.selected != prior.current &&
@@ -316,9 +355,9 @@ class DisplayController(
         changes.update { it.copy(selected = value) }
         if (!live || !state.value.connection.usable) return
         if (realtimeBase == null) realtimeBase = state.value.current
-        latest.trySend(Request(value, sequence.incrementAndGet(), generation.get(), realtimeBase))
+        latest.trySend(Request(value, sequence.incrementAndGet(), generation.get(), realtimeBase, gesture.get()))
     }
-    fun finishGesture() { realtimeBase = null }
+    fun finishGesture() { realtimeBase = null; gesture.incrementAndGet() }
     fun stopRealtime() { sequence.incrementAndGet(); finishGesture() }
 
     internal suspend fun windowFocus(display: Int?): WindowFocus = lock.withLock {
@@ -334,6 +373,16 @@ class DisplayController(
                       automatic: Boolean = false, guard: (() -> Boolean)? = null): Boolean =
         applyChecked(value,profile,expected,tuning,expectedColors,automatic,guard,null)
 
+    internal suspend fun applyLight(profile: Profile, reference: Adjustment, valid: () -> Boolean) =
+        applyChecked(profile.value,profile.id,reference.value,profile.tuning,reference.tuning,true,
+            { valid() && pin.value == null },null,ColorSource.LIGHT,reference)
+
+    // Only the two confirmed endpoints belong in history. Interpolated frames are never replayable.
+    internal suspend fun finishRule(target: AppColors, profile: String?, previous: AppColors,
+                                    start: Adjustment?, valid: () -> Boolean) =
+        applyChecked(target.value, profile, previous.value, target.tuning, previous.tuning, true, valid,
+            null, ColorSource.APP, historyStart=start)
+
     internal suspend fun applyStep(fade: AppFade, step: Int, previous: AppColors,
                                    guard: () -> Boolean): Boolean {
         val frame = fade.frame(step)
@@ -342,14 +391,15 @@ class DisplayController(
 
     private suspend fun applyChecked(value: Int, profile: String?, expected: Int?, tuning: Tuning?,
                                       expectedColors: Tuning?, automatic: Boolean, guard: (() -> Boolean)?,
-                                      fade: AppFade?): Boolean {
+                                      fade: AppFade?, sourceHint: ColorSource? = null, reference: Adjustment? = null,
+                                      historyStart: Adjustment? = null): Boolean {
         require(value in 0..200)
         supersedeBoot()
         val token = sequence.incrementAndGet()
         val epoch = generation.get()
         finishGesture()
         return lock.withLock {
-            if (held.value || epoch != generation.get() || token != sequence.get() || guard?.invoke() == false)
+            if (held.value || automatic && pin.value != null || epoch != generation.get() || token != sequence.get() || guard?.invoke() == false)
                 return@withLock false
             val colors = state.value.colors
             if (value > (colors.shellMax ?: 200)) {
@@ -362,13 +412,14 @@ class DisplayController(
             val actualTuning = if (profile != null && tuning == null && colors.relative && !colors.matrix)
                 colors.tuning else requested?.effective()
             perform(target,profile,epoch,null,expected,actualTuning,expectedColors,
-                automatic=automatic,guard=guard,fade=fade)
+                automatic=automatic,guard=guard,fade=fade,sourceHint=sourceHint,reference=reference,
+                historyStart=historyStart)
         }
     }
 
     /** A lost connection before taking the lock can be retried. Never replay a submitted write. */
     internal suspend fun restoreOnBoot(profile: Profile, pending: () -> Boolean): Boolean? = lock.withLock {
-        fun valid() = !bootClosed.value && pending()
+        fun valid() = pin.value == null && !bootClosed.value && pending()
         if (!valid()) return@withLock false
         val epoch = generation.get()
         val current = state.value
@@ -390,7 +441,9 @@ class DisplayController(
                                 expected: Int? = null, tuning: Tuning? = null,
                                 expectedColors: Tuning? = null, bootPending: (() -> Boolean)? = null,
                                 automatic: Boolean = false, pausing: Adjustment? = null,
-                                guard: (() -> Boolean)? = null, fade: AppFade? = null): Boolean {
+                                guard: (() -> Boolean)? = null, fade: AppFade? = null,
+                                sourceHint: ColorSource? = null, reference: Adjustment? = null, drag: Long? = null,
+                                historyStart: Adjustment? = null): Boolean {
         val old = state.value
         val link = old.connection
         if (held.value && pausing == null || !link.usable || generation.get() != epoch ||
@@ -417,10 +470,15 @@ class DisplayController(
                 if (checked.read.value == null) record(EventKind.READ_FAILED)
                 return false
             }
-            if (pausing != null && Adjustment.from(updated) != pausing ||
+            if (reference != null && reference != Adjustment.from(updated) ||
+                pausing != null && Adjustment.from(updated) != pausing ||
                 expected != null && expected != before.value ||
                 expectedColors != null && expectedColors != updated.colors.tuning || updated.colors.tuning != link.colors.tuning ||
                 updated.colors.shellMax != link.colors.shellMax) {
+                if (Adjustment.from(updated) != Adjustment.from(link)) {
+                    releasePin()
+                    origin.value = ColorSource.OBSERVED
+                }
                 changes.update { it.copy(connection = updated, active = null, issue = Problem.EXTERNAL) }
                 return false
             }
@@ -481,6 +539,22 @@ class DisplayController(
                 uncertain = value.takeIf { status == Write.UNVERIFIED },
                 previous = (baseline ?: before.value)?.takeIf { v -> success && v != value } ?: old.previous,
                 active = profile.takeIf { success }, issue = issue) }
+            if (success && !link.local && pausing == null) {
+                val cause = sourceHint ?: when {
+                    bootPending != null -> ColorSource.RESTORE
+                    fade != null || automatic && profile == null -> ColorSource.APP
+                    automatic -> ColorSource.AUTOMATIC
+                    profile != null -> ColorSource.PROFILE
+                    else -> ColorSource.MANUAL
+                }
+                origin.value = cause
+                if (!automatic && bootPending == null) pin.value = profile.takeIf { cause == ColorSource.PIN }
+                if (cause != ColorSource.HISTORY && fade == null) {
+                    val start = historyStart ?: Adjustment.from(updated)
+                    if (start != null && (start.tuning.neutral || journal?.approved(start.tuning) == true))
+                        trail.value = trail.value.record(start, Adjustment.from(checked), cause, drag)
+                }
+            }
             writeEvidence(status)
             if (success && profile != null) {
                 // Screen verification and its recovery record have already completed.
@@ -634,6 +708,7 @@ class DisplayController(
             val read = surface.read()
             if (old != surface.status.tuning || read.value == null) throw ColorFailure(Problem.EXTERNAL)
             if (!surface.status.matrix) throw ColorFailure(Problem.NEEDS_MATRIX)
+            if (trialOrigin == null) trialStart = Adjustment.from(state.value.connection.observed(read))
             val origin = trialOrigin ?: old
             val target = saturation ?: read.value
             if (saturation != null && (trialOrigin != null || reference == null ||
@@ -706,6 +781,9 @@ class DisplayController(
             journal!!.approve(applied)
             receipts?.last = Adjustment.from(state.value.connection.observed(read))
             journal.finishTrial()
+            trail.value = trail.value.record(trialStart,Adjustment.from(state.value.connection.observed(read)),ColorSource.MANUAL)
+            this.origin.value = ColorSource.MANUAL
+            releasePin()
             manualChange()
             changes.update { d ->
                 val old = change?.original?.factor

@@ -1,0 +1,8 @@
+<resources>
+    <string name="note">Set Spectra Shell to ADB shell and Spectra to System in Shizuku. This companion handles Android color filters for Spectra.</string>
+    <string name="grant">Allow Shizuku</string>
+    <string name="off">Start Shizuku</string>
+    <string name="need">Permission needed</string>
+    <string name="route">UID %1$d · Select ADB shell</string>
+    <string name="retry">Retry</string>
+</resources>

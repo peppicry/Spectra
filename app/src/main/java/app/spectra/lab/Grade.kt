@@ -5,10 +5,11 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 data class Grade(val gamma: Int = 100,val vibrance: Int = 0,
-                 val low: Int = 0,val middle: Int = 0,val high: Int = 0,val cube: Cube? = null) {
+                 val low: Int = 0,val middle: Int = 0,val high: Int = 0,val cube: Cube? = null,
+                 val bands: List<HueEdit> = plainBands) {
     init { require(gamma in 50..200 && listOf(vibrance,low,middle,high).all { it in -100..100 }) }
     val curves get() = gamma != 100 || low != 0 || middle != 0 || high != 0
-    val clear get() = !curves && vibrance == 0 && cube == null
+    val clear get() = bands == plainBands && !curves && vibrance == 0 && cube == null
 
     /** Preserve black and white. Interpolate through the three user-defined control points. */
     fun response(x: Float): Float {
@@ -32,6 +33,7 @@ suspend fun renderProof(source: IntArray,width: Int,reference: Reference,grade: 
     require(width > 0 && source.size % width == 0)
     val m = Composition(DisplayBase(reference.value,1f),reference.tuning).expected().toFloatArray()
     val response = if (grade.curves) FloatArray(4097) { grade.response(it/4096f) } else null
+    val mixer = if (grade.bands==plainBands) null else HueMixer(grade.bands)
     val output = IntArray(source.size)
     val rgb = FloatArray(3)
     var dark = 0
@@ -56,6 +58,7 @@ suspend fun renderProof(source: IntArray,width: Int,reference: Reference,grade: 
         var under = minOf(rgb[0],rgb[1],rgb[2]) < -.000001f
         var over = maxOf(rgb[0],rgb[1],rgb[2]) > 1.000001f
         if (response != null) for (c in 0..2) rgb[c] = response[(rgb[c].coerceIn(0f,1f)*4096).roundToInt()]
+        mixer?.map(rgb)
         if (grade.cube != null) {
             grade.cube.map(rgb)
             under = under || minOf(rgb[0],rgb[1],rgb[2]) < -.000001f

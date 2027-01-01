@@ -67,6 +67,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     var sheet by rememberSaveable { mutableStateOf(
                         if (intent.action == "app.spectra.UPDATES") "updates" else "") }
+                    var tool by rememberSaveable { mutableStateOf<Tool?>(null) }
+                    var groups by rememberSaveable { mutableStateOf(false) }
                     var menu by remember { mutableStateOf(false) }
                     var assign by rememberSaveable { mutableStateOf<String?>(null) }
                     val ctx = LocalResources.current
@@ -86,6 +88,10 @@ class MainActivity : AppCompatActivity() {
                                     SpectraMenu(menu, { menu = false }) {
                                         SpectraItem({ Text(s(R.string.compare_profiles)) }, { menu=false; sheet="compare" },
                                             icon=R.drawable.ic_compare,facet=Facet.LAB)
+                                        SpectraItem({ Text(s(R.string.studio)) },{ menu=false; tool=Tool.HUB },
+                                            icon=R.drawable.ic_layers,facet=Facet.GENERAL)
+                                        SpectraItem({ Text(s(R.string.edit_home)) },{ menu=false; tool=Tool.LAYOUT },
+                                            icon=R.drawable.ic_edit,facet=Facet.PALETTE)
                                         SpectraItem({ Text(s(R.string.appearance)) }, { menu = false; sheet = "appearance" },
                                             icon=R.drawable.ic_palette,facet=Facet.PALETTE)
                                         SpectraItem({ Text(s(R.string.reconnect)) }, { menu = false; model.refresh(true) },
@@ -97,13 +103,20 @@ class MainActivity : AppCompatActivity() {
                             }
                         }) { current, expanded ->
                             when (current) {
-                                Page.HOME -> Home(model,records,expanded,{ sheet = "screen" }) { sheet = "access" }
+                                Page.HOME -> Home(model,records,expanded,{ sheet = "screen" },tools={ tool=it }) { sheet = "access" }
                                 Page.PROFILES -> Profiles(model,records.catalog,snackbar) { assign = it; page = Page.APPS }
-                                Page.APPS -> Apps(model,records,assign) { assign = null }
+                                Page.APPS -> Apps(model,records,assign,groups,{ groups=false }) { assign = null }
                                 Page.SETTINGS -> SettingsScreen(model,records,{ sheet = "access" },{ sheet = "diagnostics" },
                                     { sheet = "appearance" },{ sheet = "lab" },{ sheet = "updates" })
                             }
                         }
+                    }
+                    tool?.let { current ->
+                        key(current) { Studio(current,model,records,{tool=it},{ prepared ->
+                            tool=null
+                            model.screenDraft=prepared
+                            sheet="fromLab"
+                        },{ tool=null; page=Page.APPS; groups=true }) }
                     }
                     when (sheet) {
                         "compare" -> app.spectra.lab.ComparisonSheet(model,records.catalog,"") { sheet="" }

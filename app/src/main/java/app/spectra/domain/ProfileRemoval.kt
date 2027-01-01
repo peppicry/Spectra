@@ -4,6 +4,7 @@ package app.spectra.domain
 internal class ProfileRemoval(book: Catalog, schedule: List<Daily>, private val profile: Profile) {
     private val id = profile.id
     private val position = book.profiles.indexOf(profile)
+    private val groups = book.groups.filter { it.profile == id }
     private val removed = book.links.filterValues { it.profile == id }
     private val slots = schedule.filter { it.profile == id }
     private val standard = book.standard == id
@@ -14,6 +15,7 @@ internal class ProfileRemoval(book: Catalog, schedule: List<Daily>, private val 
         if (book.find(id) != null) return book to schedule
         val restored = book.copy(
             profiles = book.profiles.toMutableList().apply { add(position.coerceAtMost(size),profile) },
+            groups = book.groups.map { g -> if (groups.any { it.copy(profile=null) == g }) g.copy(profile=id) else g },
             links = book.links + removed.filter { (pkg, old) ->
                 book.links[pkg] == old.copy(profile=null).takeUnless { it.empty }
             },

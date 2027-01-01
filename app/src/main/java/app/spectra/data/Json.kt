@@ -21,6 +21,12 @@ object Json {
     fun encode(p: Preferences) = JSONObject().apply {
         put("type", "spectra.settings")
         put("expressiveDesign", p.expressiveDesign)
+        put("hslBands",JSONArray(p.mixer))
+        put("homeOrder",JSONArray(p.home.order.map { it.name }))
+        put("homeHidden",JSONArray(p.home.hidden.map { it.name }))
+        put("homeCompact",p.home.compact)
+        put("lux",JSONArray(listOf(p.light.low,p.light.high)))
+        put("lightProfiles",JSONArray(p.light.profiles.map { it.orEmpty() }))
         put("startupChoice",p.startupChoice.name)
         put("theme", p.theme.name); put("accent", p.accent); put("dynamic", p.dynamic)
         put("colors", JSONArray(p.colors)); put("haptics", p.haptics); put("motion", p.motion)
@@ -69,7 +75,19 @@ object Json {
                 Hsl(number(0),number(1),number(2)).takeIf { it.toRgb() == getInt("accent") }
             } else null,
             expressiveDesign = has("expressiveDesign") && bool("expressiveDesign"),
-            startupChoice = ref("startupChoice")?.let(StartupChoice::valueOf) ?: StartupChoice.LAST)
+            startupChoice = ref("startupChoice")?.let(StartupChoice::valueOf) ?: StartupChoice.LAST,
+            mixer = if (!has("hslBands")) List(24) { 0 } else getJSONArray("hslBands").let { values ->
+                require(values.length()==24)
+                List(24) { i -> (values.get(i) as Int).also { require(it in if (i%3==0) -180..180 else -100..100) } }
+            },
+            home = if (!has("homeOrder")) HomeLayout() else HomeLayout(
+                strings("homeOrder").map(HomeBlock::valueOf),strings("homeHidden").map(HomeBlock::valueOf).toSet(),bool("homeCompact")),
+            light = if (!has("lightProfiles")) LightPlan() else LightPlan(
+                strings("lightProfiles").map { it.ifBlank { null } },getJSONArray("lux").getInt(0),getJSONArray("lux").getInt(1)))
+    }
+
+    private fun JSONObject.strings(key: String) = getJSONArray(key).let { array ->
+        List(array.length()) { array.get(it) as String }
     }
 
     private fun updates(obj: JSONObject): UpdateOptions = with(obj) {
@@ -227,6 +245,12 @@ object Json {
         require(c.links.all { (key,link) ->
             key.length <= 255 && pkg.matches(key) && !link.empty && (link.profile == null || link.profile in ids)
         })
+        validateGroups(c.groups,ids)
+        put("groups",JSONArray().apply {
+            c.groups.forEach { g -> put(JSONObject().put("id",g.id).put("name",g.name)
+                .put("profile",g.profile).put("enabled",g.enabled)
+                .put("members",JSONArray(g.members.sorted())).put("muted",JSONArray(g.muted.sorted()))) }
+        })
         put("manual",c.manual)
         put("type", "spectra.profiles"); put("default", c.standard); put("last", c.last)
         put("profiles", JSONArray().apply {
@@ -242,6 +266,15 @@ object Json {
             }
         })
     }.toString()
+
+    private fun validateGroups(groups: List<AppGroup>, ids: Set<String>) {
+        val members = groups.flatMap { it.members }
+        require(groups.size <= 64 && groups.distinctBy { it.id }.size == groups.size &&
+            groups.distinctBy { it.name.lowercase() }.size == groups.size)
+        require(groups.all { it.profile == null || it.profile in ids })
+        require(members.size <= MAX_LINKS && members.toSet().size == members.size &&
+            members.all { it.length <= 255 && pkg.matches(it) })
+    }
 
     fun catalog(raw: String) = readCatalog(raw,local=false)
     internal fun localCatalog(raw: String) = readCatalog(raw,local=true)
@@ -268,7 +301,14 @@ object Json {
             require(key.length <= 255 && pkg.matches(key))
             link(obj.getJSONObject(key)).also { require(!it.empty && (it.profile == null || it.profile in ids)) }
         }
+        val groups = if (!has("groups")) emptyList() else getJSONArray("groups").let { array ->
+            List(array.length()) { index -> with(array.getJSONObject(index)) {
+                AppGroup(text("id"),text("name"),ref("profile"),strings("members").toSet(),
+                    strings("muted").toSet(),bool("enabled"))
+            } }
+        }
+        validateGroups(groups,ids)
         Catalog(profiles, links, ref("default")?.also { require(it in ids) },
-            ref("last")?.also { require(it in ids) }, ref("manual")?.also { require(it in ids) })
+            ref("last")?.also { require(it in ids) }, ref("manual")?.also { require(it in ids) },groups)
     }
 }

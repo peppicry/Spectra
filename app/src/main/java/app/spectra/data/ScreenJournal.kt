@@ -69,14 +69,14 @@ class ScreenJournal(private val context: Context) : ColorStore, AdjustmentStore 
                 return NativeColors(number("dim"),number("level"),number("inversion"),
                     number("vivid"),number("adaptive"),number("comfort"))
             }
-            NativeTrial(state("previous"),state("test"),Json.composition(obj.getString("base")),obj.route())
+            NativeTrial(state("previous"),state("test"),Json.composition(obj.getString("base")),obj.route(),obj.optBoolean("hybrid",false))
         }
         set(value) {
             fun state(s: NativeColors) = JSONObject().put("dim",s.dim).put("level",s.level)
                 .put("inversion",s.inversion).put("vivid",s.vivid)
                 .put("adaptive",s.adaptive).put("comfort",s.comfort)
             val raw = value?.let { JSONObject().put("previous",state(it.previous)).put("test",state(it.test))
-                .put("base",Json.composition(it.base)).route(it.access).toString() }
+                .put("base",Json.composition(it.base)).put("hybrid",it.hybrid).route(it.access).toString() }
             pending("native_trial",raw)
         }
     override var owned: Composition?

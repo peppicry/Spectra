@@ -71,16 +71,27 @@ data class Preferences(
     val updates: UpdateOptions = UpdateOptions(),
     val recent: List<Int> = emptyList(), val manualHsl: Hsl? = null,
     val expressiveDesign: Boolean = true,
-    val startupChoice: StartupChoice = StartupChoice.LAST
+    val startupChoice: StartupChoice = StartupChoice.LAST,
+    val home: HomeLayout = HomeLayout(), val light: LightPlan = LightPlan(),
+    val mixer: List<Int> = List(24) { 0 }
 )
 data class Catalog(
     val profiles: List<Profile> = defaults(),
     val links: Map<String, Link> = emptyMap(),
-    val standard: String? = "preset0", val last: String? = null, val manual: String? = null
+    val standard: String? = "preset0", val last: String? = null, val manual: String? = null,
+    val groups: List<AppGroup> = emptyList()
 ) {
+    val rules by lazy {
+        if (groups.isEmpty()) links else buildMap {
+            for (g in groups) if (g.profile != null) for (pkg in g.members)
+                put(pkg, Link(g.profile, enabled=g.enabled && pkg !in g.muted))
+            putAll(links)
+        }
+    }
     fun find(id: String?) = profiles.find { it.id == id }
     fun remove(id: String) = copy(
         profiles = profiles.filterNot { it.id == id },
+        groups = groups.map { if(it.profile == id) it.copy(profile=null) else it },
         links = links.mapValues { (_, rule) -> if (rule.profile == id) rule.copy(profile = null) else rule }
             .filterValues { !it.empty },
         standard = standard?.takeUnless { it == id }, last = last?.takeUnless { it == id },

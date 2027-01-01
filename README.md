@@ -4,7 +4,9 @@
 
 Spectra lets you adjust the colors of your screen and set different colors for each app. You can warm up the screen for reading, switch to 1.35 saturation in a game and go back to your previous colors when you leave.
 
-**[Download Spectra 0.6.1](https://github.com/peppicry/Spectra/releases/download/v0.6.1/Spectra-0.6.1-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.6.1) · [Test results](docs/testing.md#061)
+**[Download Spectra 0.7.0](https://github.com/peppicry/Spectra/releases/download/v0.7.0/Spectra-0.7.0-release.apk)** · [Pre-release notes](https://github.com/peppicry/Spectra/releases/tag/v0.7.0) · [Test results](docs/testing.md#070)
+
+[Spectra Shell](https://github.com/peppicry/Spectra/releases/download/v0.7.0/Spectra-Shell-1.0-release.apk) is optional. [Set up hybrid access](docs/tools.md#optional-shell-companion) if you want to use System and ADB shell together.
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="Saturation and contrast controls, photo preview and favorite profiles">
@@ -92,6 +94,14 @@ Changes apply to this app’s rule. If you change a shared profile later, the ap
 - **Pause Spectra** in Quick Settings suspends global adjustments and automation. Spectra only reverts a change it can verify as its own. If the screen changes while paused, resuming keeps those changes. The original tile still cycles through favorites.
 - Choose **Share profile** from a profile’s menu to send one JSON file. **Import a copy** adds a new profile without replacing existing profiles or copying app assignments.
 
+## Tools
+
+Open **Tools** from Home or the overflow menu. Reorder the home screen, set up a floating panel, map light levels to profiles or pin a profile across apps. An app with its own rule takes priority over its group.
+
+The HSL mixer works on a photo preview. Guided calibration uses test patterns and opens a review before any display change. The inspector and history show what Spectra could verify in the current session.
+
+[Tool guide and optional Shell setup](docs/tools.md)
+
 ## Appearance and Lab
 
 New installations open in **Expressive**. You’ll see separate cards for saturation and contrast on supported displays, quick settings and a floating navigation bar on phones. To switch layouts, open **Settings → Theme and colors** and choose **Classic** or **Expressive**. Updates keep your saved choice. Backups from before the design picker open in Classic.
@@ -127,7 +137,7 @@ Use JDK 21, Android SDK Platform 37 and the included Gradle wrapper.
 ./gradlew test lintDebug assembleDebug
 ```
 
-On Windows, run `.\gradlew.bat test lintDebug assembleDebug`. The debug APK is written to `app/build/outputs/apk/debug/`. The `assembleRelease` task produces an unsigned APK.
+On Windows, run `.\gradlew.bat test lintDebug assembleDebug`. The debug APK is written to `app/build/outputs/apk/debug/`. The optional Shell companion is built in `shell/build/outputs/apk/debug/`. The `assembleRelease` task produces unsigned APKs. Use the same signing key for both packages.
 
 [How it works](docs/implementation.md) · [Test results](docs/testing.md) · [Third-party credits](app/src/main/assets/credits.txt)
 

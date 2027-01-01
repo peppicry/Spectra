@@ -43,7 +43,7 @@ internal fun appPlan(
     scheduled: Profile?, skipped: (RuleResult) -> Unit = {}, approved: (Tuning) -> Boolean
 ): AppPlan? {
     val origin = session?.let { AppColors(it.baseline,it.beforeColors) } ?: current
-    val outgoing = catalog.links[session?.owner]?.takeIf { it.active(now) }
+    val outgoing = catalog.rules[session?.owner]?.takeIf { it.active(now) }
     fun duration(ms: Int?) = if (prefs.motion) ms ?: 0 else 0
     fun finish() = AppPlan(origin,finish=true)
     if (!prefs.automation) return session?.let { finish() }
@@ -55,7 +55,7 @@ internal fun appPlan(
             Lock.NEUTRAL -> AppPlan(origin.copy(value=100.coerceAtMost(status.shellMax ?: 200)),owner=session.owner)
         }
     }
-    val configured = catalog.links[pkg]?.takeIf { it.enabled }
+    val configured = catalog.rules[pkg]?.takeIf { it.enabled }
     val link = configured?.takeIf { it.active(now) }
     if (link == null && configured != null) skipped(RuleResult.PAUSED)
     if (link != null) {

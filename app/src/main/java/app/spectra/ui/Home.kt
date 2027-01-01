@@ -76,7 +76,7 @@ internal val Problem.label get() = when (this) {
     }
 }
 
-@Composable fun Home(model: MainModel, records: Records, expanded: Boolean, colors: () -> Unit, access: () -> Unit) {
+@Composable internal fun Home(model: MainModel, records: Records, expanded: Boolean, colors: () -> Unit, tools: (Tool) -> Unit = {}, access: () -> Unit) {
     val state by model.display.collectAsStateWithLifecycle()
     val paused by model.app.controller.paused.collectAsStateWithLifecycle()
     val link = state.connection
@@ -106,30 +106,44 @@ internal val Problem.label get() = when (this) {
             Text(s(R.string.recovery_pending),style=MaterialTheme.typography.bodyMedium,color=cs.onSurface)
             OutlinedButton(access,Modifier.fillMaxWidth()) { Text(s(R.string.access)) }
         }
-        if (twoColumns) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Preview(state.selected, state.current.takeUnless { link.local }, Modifier.weight(1f),extra=preview)
-                Adjustment(model, records, state, contrast,withContrast,Modifier.weight(1f))
-            }
-        } else {
-            Preview(state.selected, state.current.takeUnless { link.local },
-                if (expanded) Modifier.heightIn(max=180.dp) else Modifier,extra=preview)
-            Adjustment(model, records, state, contrast,withContrast)
+        val pinned by model.app.controller.pinned.collectAsStateWithLifecycle()
+        if (pinned != null) StudioTile(Tool.PIN, Modifier.fillMaxWidth(),records.catalog.find(pinned)?.title()) {
+            tools(Tool.PIN)
         }
-        ScreenColorsButton(state,locked) { contrast.draft = null; colors() }
-        if (favorites.isNotEmpty()) {
-            Text(s(R.string.favorites), Modifier.padding(start = 4.dp),style = MaterialTheme.typography.titleMedium,
-                color=cs.onBackground)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(if (expressive) 6.dp else 0.dp)) {
-                favorites.forEach { p ->
-                    val active = state.active == p.id && state.current == state.colors.snap(p.value)
-                    val standard = records.catalog.standard == p.id
-                    val description = listOfNotNull(if (active) s(R.string.active) else null,
-                        if (standard) s(R.string.default_label) else null).joinToString(" · ")
-                    val choose = { pulse(); contrast.draft = null; model.apply(p.value,p.id); Unit }
-                    key(p.id) {
-                        if (expressive) FavoriteTile(p,active,standard,link.usable && !locked,description,choose)
-                        else FavoriteChip(p,active,standard,link.usable && !locked,description,choose)
+        val layout = records.prefs.home
+        val order = layout.order.filterNot { it in layout.hidden }
+        val split = twoColumns && order.take(2).toSet()==setOf(HomeBlock.PHOTO,HomeBlock.ADJUST)
+        if (split) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (block in order.take(2)) if(block==HomeBlock.PHOTO)
+                Preview(state.selected,state.current.takeUnless { link.local },Modifier.weight(1f),
+                    extra=preview,compact=layout.compact)
+            else Adjustment(model, records, state, contrast,withContrast,Modifier.weight(1f))
+        }
+        for (block in if(split) order.drop(2) else order) key(block) {
+            when(block) {
+                HomeBlock.PHOTO -> Preview(state.selected, state.current.takeUnless { link.local },
+                    if (expanded) Modifier.heightIn(max=180.dp) else Modifier,extra=preview,compact=layout.compact)
+                HomeBlock.ADJUST -> Adjustment(model, records, state, contrast,withContrast)
+                HomeBlock.COLORS -> ScreenColorsButton(state,locked) { contrast.draft = null; colors() }
+                HomeBlock.CHANNELS -> ChannelShortcuts(state,locked) { contrast.draft=null; colors() }
+                HomeBlock.TOOLS -> StudioTile(Tool.HUB,Modifier.fillMaxWidth()){ tools(Tool.HUB) }
+                HomeBlock.INSPECTOR -> StudioTile(Tool.VIEW,Modifier.fillMaxWidth(),
+                    state.identified?.let { s(R.string.saturation)+"  "+factor(it) } ?: link.status()) { tools(Tool.VIEW) }
+                HomeBlock.FAVORITES -> if (favorites.isNotEmpty()) {
+                    Text(s(R.string.favorites), Modifier.padding(start = 4.dp),style = MaterialTheme.typography.titleMedium,
+                        color=cs.onBackground)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(if (expressive) 6.dp else 0.dp)) {
+                        favorites.forEach { p ->
+                            val active = state.active == p.id && state.current == state.colors.snap(p.value)
+                            val standard = records.catalog.standard == p.id
+                            val description = listOfNotNull(if (active) s(R.string.active) else null,
+                                if (standard) s(R.string.default_label) else null).joinToString(" · ")
+                            val choose = { pulse(); contrast.draft = null; model.apply(p.value,p.id); Unit }
+                            key(p.id) {
+                                if (expressive) FavoriteTile(p,active,standard,link.usable && !locked,description,choose)
+                                else FavoriteChip(p,active,standard,link.usable && !locked,description,choose)
+                            }
+                        }
                     }
                 }
             }
@@ -164,7 +178,7 @@ private fun FavoriteChip(p: Profile, active: Boolean, standard: Boolean, enabled
 }
 
 @Composable internal fun ScreenColorsButton(state: DisplayState, testing: Boolean, open: () -> Unit) {
-    val native = state.colors.native != null
+    val native = state.colors.native != null && !state.colors.hybrid
     val applied = !native && state.connection.online && state.colors.matrix && !state.colors.tuning.neutral
     if (expressive) {
         ColorsTile(native,applied,testing,open)

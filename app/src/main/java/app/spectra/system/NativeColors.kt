@@ -49,4 +49,4 @@ data class NativeColors(val dim: Int?, val level: Int?, val inversion: Int?,
 }
 
 data class NativeTrial(val previous: NativeColors, val test: NativeColors, val base: Composition,
-                       val access: RecoveryAccess? = null)
+                       val access: RecoveryAccess? = null,val hybrid:Boolean = false)
