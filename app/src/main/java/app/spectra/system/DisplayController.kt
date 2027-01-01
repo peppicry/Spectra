@@ -47,8 +47,11 @@ class DisplayController(
     private val changes = MutableStateFlow(DisplayState())
     val state = changes.asStateFlow()
     private val receipts = journal as? AdjustmentStore
-    private val held = MutableStateFlow(receipts?.pause != null)
-    val paused = held.asStateFlow()
+    private val sessions = DisplaySessions(receipts, { journal?.approved(it) == true },
+        { state.value }, ::writeSession, ::resumeInterruptedFade)
+    val session = sessions.session
+    val paused = sessions.paused
+    private val held get() = paused
     private val pin = MutableStateFlow<String?>(null)
     val pinned = pin.asStateFlow()
     private val trail = MutableStateFlow(ColorTimeline())
@@ -368,6 +371,17 @@ class DisplayController(
         if (generation.get() != epoch) WindowFocus.Changing else parseFocus(records, user, display)
     }
 
+    // A read-only snapshot on the existing route. Do not monopolize the write queue for monitoring.
+    internal suspend fun hdrPresent(): Boolean? {
+        val probe = lock.withLock {
+            val link = state.value.connection
+            if (!link.online || link.busy || link.local) return null
+            transport to generation.get()
+        }
+        return withTimeoutOrNull(2500) { safely { probe.first.hdrPresent() } }
+            ?.takeIf { generation.get() == probe.second }
+    }
+
     suspend fun apply(value: Int, profile: String? = null, expected: Int? = null,
                       tuning: Tuning? = null, expectedColors: Tuning? = null,
                       automatic: Boolean = false, guard: (() -> Boolean)? = null): Boolean =
@@ -602,59 +616,66 @@ class DisplayController(
         }
     }
 
-    /** A pause with no matching receipt only suspends automation. It cannot claim an OS setting. */
-    suspend fun togglePause(original: Int?, discard: Boolean = false): PauseResult = lock.withLock {
-        val store = receipts ?: return@withLock PauseResult.FAILED
-        val previous = store.pause
+    private suspend fun writeSession(stamp: Adjustment, target: Adjustment): Boolean {
+        val ok = perform(target.value,null,generation.get(),null,stamp.value,target.tuning,stamp.tuning,
+            pausing=stamp)
+        if (ok) changes.update { it.copy(selected=target.value) }
+        return ok
+    }
+
+    private suspend fun resumeInterruptedFade(prior: Adjustment, stamp: Adjustment): Boolean {
         val epoch = generation.get()
-        val current = state.value
-        if (current.trialSeconds > 0 || journal?.hasPending == true) return@withLock PauseResult.FAILED
+        val link = state.value.connection
+        val fresh = link.observed(safely { transport.read() } ?: return false)
+        if (generation.get() != epoch || fresh.read.value == null) return false
+        changes.update { it.copy(connection=fresh) }
+        if (Adjustment.from(fresh) != stamp) return false
+        onResumeFade(prior,stamp)
+        return true
+    }
+
+    private fun sessionReady() = state.value.trialSeconds == 0 && journal?.hasPending != true
+
+    internal suspend fun game(reference: Adjustment, value: Int, tuning: Tuning,
+                              until: Long, expected: Pause?): Boolean = lock.withLock {
+        if (!sessionReady() || until != 0L && until <= System.currentTimeMillis() ||
+            session.value != expected) return@withLock false
+        if (journal?.approved(tuning) != true) {
+            changes.update { it.copy(issue=Problem.REVIEW) }
+            return@withLock false
+        }
         supersedeBoot()
         stopRealtime()
-        fun finish(result: PauseResult): PauseResult {
-            store.pause = null
-            held.value = false
-            return result
-        }
-        if (previous != null && (discard || previous.restored == null))
-            return@withLock finish(PauseResult.RESUMED)
-        val link = current.connection
-        val stamp = Adjustment.from(link)
-        if (previous == null && (stamp == null || !link.usable || stamp != store.last)) {
-            store.pause = Pause()
-            held.value = true
-            return@withLock PauseResult.HELD
-        }
-        if (stamp == null || !link.usable) return@withLock PauseResult.FAILED
-        if (previous != null && stamp != previous.restored) return@withLock finish(PauseResult.CHANGED)
-        val prior = previous?.before
-        if (prior != null && journal?.approved(prior.tuning) == false) {
-            // A frame between two approved endpoints is only valid inside that fade.
-            // Recheck ownership, then let FocusService plan from the live foreground app.
-            val fresh = link.observed(safely { transport.read() } ?: return@withLock PauseResult.FAILED)
-            if (generation.get() != epoch || fresh.read.value == null) return@withLock PauseResult.FAILED
-            changes.update { it.copy(connection=fresh) }
-            if (Adjustment.from(fresh) != stamp) return@withLock finish(PauseResult.CHANGED)
-            onResumeFade(prior,stamp)
-            return@withLock finish(PauseResult.RESUMED)
-        }
-        val target = previous?.before?.value ?: original ?: stamp.value
-        val tuning = previous?.before?.tuning ?: Tuning()
-        if (link.colors.snap(target) != target || target > (link.colors.shellMax ?: 200))
-            return@withLock PauseResult.FAILED
-        if (previous == null) {
-            val restored = if (link.colors.relative)
-                stamp.copy(value=target,tuning=tuning,percent=RelativeSaturation.percent(target,stamp.base.saturation))
-                else stamp.copy(value=target,tuning=tuning,base=stamp.base.copy(saturation=target))
-            store.pause = Pause(stamp,restored)
-            held.value = true
-        }
-        if (!perform(target,null,epoch,null,stamp.value,tuning,stamp.tuning,pausing=stamp)) {
-            if (previous == null) finish(PauseResult.FAILED)
-            return@withLock PauseResult.FAILED
-        }
-        changes.update { it.copy(selected=target) }
-        if (previous != null) finish(PauseResult.RESUMED) else PauseResult.RESTORED
+        sessions.game(reference,value,tuning.effective(),until,expected)
+    }
+
+    internal suspend fun protect(mode: SessionMode, original: Int?,
+                                 valid: () -> Boolean = { true }): PauseResult = lock.withLock {
+        if (!sessionReady() || !valid()) return@withLock PauseResult.FAILED
+        supersedeBoot()
+        stopRealtime()
+        sessions.protect(mode,original)
+    }
+
+    internal suspend fun endSession(expected: Pause, discard: Boolean = false,
+                                    valid: () -> Boolean = { true }): PauseResult = lock.withLock {
+        if (!sessionReady() || session.value != expected || !valid()) return@withLock PauseResult.FAILED
+        sessions.end(discard,System.currentTimeMillis())
+    }
+
+    // Take the snapshot after any in-flight HDR change has finished writing its receipt.
+    internal suspend fun stopHdr(valid: () -> Boolean): PauseResult = lock.withLock {
+        if (!valid() || session.value?.mode != SessionMode.HDR) return@withLock PauseResult.RESUMED
+        if (!sessionReady()) return@withLock PauseResult.FAILED
+        sessions.end(false,System.currentTimeMillis())
+    }
+
+    suspend fun togglePause(original: Int?, discard: Boolean = false): PauseResult = lock.withLock {
+        if (!sessionReady()) return@withLock PauseResult.FAILED
+        supersedeBoot()
+        stopRealtime()
+        if (held.value) sessions.end(discard,System.currentTimeMillis())
+        else if (discard) PauseResult.FAILED else sessions.protect(SessionMode.PAUSE,original)
     }
 
     private suspend fun colorAction(block: suspend (ColorPipeline) -> Unit): Boolean = lock.withLock {

@@ -27,6 +27,9 @@ import androidx.compose.ui.semantics.*
 internal enum class Tool(val title: Int, val icon: Int, val facet: Facet) {
     HUB(R.string.studio,R.drawable.ic_layers,Facet.GENERAL),
     LAYOUT(R.string.edit_home,R.drawable.ic_edit,Facet.PALETTE),
+    GAME(R.string.game_title,R.drawable.ic_sports_esports,Facet.DIAGNOSTICS),
+    PHOTO(R.string.photo_mode_title,R.drawable.ic_photo_library,Facet.UPDATES),
+    HDR(R.string.hdr_title,R.drawable.ic_shield,Facet.ACCESS),
     PANEL(R.string.overlay_title,R.drawable.ic_fullscreen,Facet.GENERAL),
     LIGHT(R.string.ambient_auto_title,R.drawable.ic_dynamic,Facet.UPDATES),
     PIN(R.string.pin_title,R.drawable.ic_pin,Facet.ABOUT),
@@ -34,7 +37,6 @@ internal enum class Tool(val title: Int, val icon: Int, val facet: Facet) {
     UNDO(R.string.trail_title,R.drawable.ic_clock,Facet.DATA),
     GUIDE(R.string.guide_title,R.drawable.ic_contrast,Facet.ACCESS),
     MIX(R.string.mix_hsl,R.drawable.ic_palette,Facet.LAB),
-    DUAL(R.string.two_routes,R.drawable.ic_link,Facet.UPDATES),
     GROUPS(R.string.app_groups,R.drawable.ic_apps,Facet.AUTOMATION)
 }
 
@@ -103,34 +105,40 @@ internal fun Studio(tool: Tool, model: MainModel, records: Records, go: (Tool?) 
     when(tool) {
         Tool.HUB -> StudioSheet(tool,close) {
             val pinned by model.app.controller.pinned.collectAsStateWithLifecycle()
+            val session by model.app.controller.session.collectAsStateWithLifecycle()
+            val live by LiveService.state.collectAsStateWithLifecycle()
             val active = records.catalog.find(pinned)?.title()
             val space = windowWidthDp().coerceAtMost(640f) / LocalDensity.current.fontScale
             val tiles = expressive && space >= 336
             StudioTile(Tool.LAYOUT) { go(Tool.LAYOUT) }
-            val items = listOf(Tool.PANEL, Tool.LIGHT, Tool.PIN, Tool.GROUPS, Tool.VIEW, Tool.UNDO, Tool.GUIDE, Tool.MIX)
+            val items = listOf(Tool.GAME, Tool.PHOTO, Tool.HDR, Tool.LIGHT, Tool.PANEL, Tool.PIN,
+                Tool.GROUPS, Tool.VIEW, Tool.UNDO, Tool.GUIDE, Tool.MIX)
             items.chunked(if (tiles || space >= 470) 2 else 1).forEach { pair ->
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { item ->
                         val note = when (item) {
                             Tool.PIN -> active
+                            Tool.HDR -> if (live.hdr) s(live.hdrState.label) else
+                                s(R.string.active).takeIf { session?.mode == SessionMode.HDR }
+                            Tool.GAME, Tool.PHOTO -> s(R.string.active).takeIf { session?.mode?.tool == item }
                             Tool.MIX -> s(R.string.access_local)
                             else -> null
                         }
                         val click = { if (item == Tool.GROUPS) openGroups() else go(item) }
                         val cell = Modifier.weight(1f).fillMaxHeight()
-                        if (tiles) StudioCard(item, cell, note, click)
+                        if (tiles && pair.size > 1) StudioCard(item, cell, note, click)
                         else StudioTile(item, cell, note, click)
                     }
                 }
             }
-            StudioTile(Tool.DUAL) { go(Tool.DUAL) }
         }
         Tool.LAYOUT -> LayoutSheet(model,records.prefs.home,close)
+        Tool.GAME -> GameSheet(model,records,close)
+        Tool.PHOTO, Tool.HDR -> ProtectionSheet(tool,model,records,close)
         Tool.MIX -> MixerSheet(model,close)
         Tool.GUIDE -> CalibrationSheet(model,close,review)
         Tool.VIEW,Tool.UNDO,Tool.PIN -> InspectorSheet(tool,model,records.catalog,close)
         Tool.PANEL,Tool.LIGHT -> LiveSheet(tool,model,records,close)
-        Tool.DUAL -> HybridSheet(model,close)
         Tool.GROUPS -> Unit
     }
 }

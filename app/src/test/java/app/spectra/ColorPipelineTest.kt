@@ -42,40 +42,54 @@ class ColorPipelineTest {
         assertEquals(ColorSource.OBSERVED,ctrl.source.value)
     }
 
-    @Test fun hybridRoutesOnlyShellActionsAndRollsBackOnTimeout()=runTest {
-        val port=Port()
-        val journal=Journal()
-        val routed=mutableListOf<ColorRequest>()
-        val ctl=DisplayController(backgroundScope,{},{},journal,auxiliary={link,_ ->
-            assertEquals(1000,link.uid)
-            ShellColors { op-> routed+=op; port.query(op) }
-        }) {port}
+    @Test fun normalConnectionsNeverOpenTheCompanion() = runTest {
+        var attempts = 0
+        val port = Port()
+        val ctl = DisplayController(backgroundScope,{},{},Journal(),auxiliary={ _,_ ->
+            attempts++
+            ShellColors { port.query(it) }
+        }) { port }
         ctl.connect(Access.SYSTEM)
-        assertTrue(ctl.state.value.colors.hybrid)
         assertTrue(ctl.state.value.colors.matrix)
-        assertTrue(ctl.setLayer("my.target",40))
-        assertTrue(routed.any {it is ColorRequest.Layer})
+        assertNull(ctl.state.value.colors.native)
         assertTrue(ctl.apply(160))
-        assertEquals(160,port.config.factor)
-        assertTrue(ctl.previewNative(NativeColors(1,16,1)))
-        assertTrue(journal.pendingNative?.hybrid==true)
-        advanceTimeBy(13000)
-        assertNull(journal.pendingNative)
-        assertEquals(NativeColors(1,9,null),port.native)
-        assertFalse(routed.any {it is ColorRequest.Screen || it is ColorRequest.Report})
+        assertTrue(ctl.inspect())
+        assertFalse(ctl.previewNative(NativeColors(1,16,1)))
+        val shell = Port(2000)
+        val pipeline = ColorPipeline(shell,shell,Journal(),0) { _,_ -> attempts++; null }
+        assertEquals(shell.native,pipeline.probe().colors.native)
+        pipeline.previewNative(shell.native.copy(level=16))
+        pipeline.endNative(false)
+        assertEquals(9,shell.native.level)
+        assertEquals(0,attempts)
     }
-    @Test fun lostCompanionCannotFallBackToSystemForRecovery()=runTest {
-        val port=Port()
-        val journal=Journal()
-        val main=ColorPipeline(port,port,journal,0) {_,_->ShellColors { port.query(it) }}
-        main.probe()
-        main.previewNative(NativeColors(1,16,1))
+
+    @Test fun oldTrialUsesTheOriginalRouteOnlyDuringRecovery() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val original = port.native
+        journal.pendingNative = NativeTrial(original,original.copy(level=16),port.config,
+            RecoveryAccess(Access.SYSTEM,1000),hybrid=true)
+        port.query(ColorRequest.Setting(0,DisplaySetting.LEVEL,true,16))
+        var opens = 0
+        val writes = mutableListOf<DisplaySetting>()
+        val main = ColorPipeline(port,port,journal,0) { _,_ ->
+            opens++
+            ShellColors { if (it.write) writes += it.key; port.query(it) }
+        }
+        assertTrue(main.probe(readOnly=true).recoveryPending)
+        assertEquals(0,opens)
         assertTrue(ColorPipeline(port,port,journal,0).probe().recoveryPending)
         assertNotNull(journal.pendingNative)
         assertEquals(16,port.native.level)
-        main.probe()
+        assertFalse(main.probe().recoveryPending)
         assertNull(journal.pendingNative)
-        assertEquals(9,port.native.level)
+        assertEquals(original,port.native)
+        assertEquals(listOf(DisplaySetting.LEVEL),writes)
+        assertNull(main.status.native)
+        main.inspect()
+        main.probe()
+        assertEquals(1,opens)
     }
     @Test fun pinStopsAutomationUntilManualRelease()=runTest {
         val port=Port()
@@ -295,6 +309,169 @@ class ColorPipelineTest {
         assertEquals(PauseResult.HELD,ctrl.togglePause(100))
         assertEquals(PauseResult.RESUMED,ctrl.togglePause(100))
         assertEquals(0,port.direct+port.matrices)
+    }
+
+    @Test fun gameQuickEditsKeepOneBaselineAcrossReopenAndRejectOldCommands() = runTest {
+        val port = Port()
+        val journal = Journal().apply { approve(red) }
+        val ctrl = DisplayController(backgroundScope,{}, { error("must not change the selected profile") },journal){port}
+        ctrl.connect(Access.SYSTEM)
+        val start = Adjustment.from(ctrl.state.value.connection)!!
+        assertTrue(ctrl.game(start,135,red,0,null))
+        val first = ctrl.session.value!!
+        assertEquals(135,port.config.factor)
+        assertEquals(SessionMode.GAMING,first.mode)
+        assertFalse(ctrl.apply(0,automatic=true))
+        assertFalse(ctrl.preview(Tuning()))
+        assertTrue(ctrl.game(first.restored!!,140,red,0,first))
+        assertFalse(ctrl.game(first.restored,150,red,0,first))
+        assertEquals(PauseResult.FAILED,ctrl.endSession(first))
+        assertEquals(140,port.config.factor)
+        assertEquals(start,ctrl.session.value!!.before)
+        val next = DisplayController(backgroundScope,{},{},journal){port}
+        next.connect(Access.SYSTEM)
+        assertEquals(PauseResult.RESUMED,next.endSession(next.session.value!!))
+        assertEquals(Composition(base),port.config)
+        assertNull(journal.pause)
+    }
+
+    @Test fun hdrCanInterruptGameAndReturnsToTheRightSession() = runTest {
+        val port = Port()
+        val journal = Journal().apply { approve(red) }
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        val start = Adjustment.from(ctrl.state.value.connection)!!
+        assertTrue(ctrl.game(start,132,red,0,null))
+        val game = ctrl.session.value
+        assertEquals(PauseResult.RESTORED,ctrl.protect(SessionMode.HDR,120))
+        assertEquals(Composition(base),port.config)
+        assertFalse(ctrl.apply(119))
+        assertEquals(PauseResult.FAILED,ctrl.protect(SessionMode.HDR,120))
+        assertEquals(PauseResult.RESUMED,ctrl.endSession(ctrl.session.value!!))
+        assertEquals(game,ctrl.session.value)
+        assertEquals(132,port.config.factor)
+        assertEquals(red,port.config.tuning)
+        assertEquals(PauseResult.RESUMED,ctrl.endSession(game!!))
+        assertEquals(Composition(base),port.config)
+    }
+
+    @Test fun gameThatExpiredDuringHdrDoesNotRestart() = runTest {
+        val port = Port()
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        val baseline = Adjustment.from(ctrl.state.value.connection)!!
+        assertFalse(ctrl.game(baseline,131,Tuning(),1,null))
+        assertTrue(ctrl.game(baseline,131,Tuning(),0,null))
+        assertEquals(PauseResult.RESTORED,ctrl.protect(SessionMode.HDR,120))
+        journal.pause = journal.pause!!.copy(until=1)
+        val next = DisplayController(backgroundScope,{},{},journal){port}
+        next.connect(Access.SYSTEM)
+        assertEquals(PauseResult.RESUMED,next.endSession(next.session.value!!))
+        assertNull(journal.pause)
+        assertEquals(Composition(base),port.config)
+    }
+
+    @Test fun photographyPausesOnlyOurEffectsAndLeavesExternalEditsAlone() = runTest {
+        val port = Port()
+        val journal = Journal().apply { approve(red) }
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SYSTEM)
+        assertEquals(PauseResult.HELD,ctrl.protect(SessionMode.PHOTO,100))
+        assertEquals(0,port.direct+port.matrices)
+        assertEquals(PauseResult.FAILED,ctrl.protect(SessionMode.HDR,100))
+        assertEquals(PauseResult.RESUMED,ctrl.endSession(ctrl.session.value!!))
+        assertTrue(ctrl.apply(139,tuning=red))
+        assertEquals(PauseResult.RESTORED,ctrl.protect(SessionMode.PHOTO,120))
+        assertEquals(Composition(base),port.config)
+        val photo = ctrl.session.value!!
+        assertFalse(ctrl.game(photo.restored!!,130,Tuning(),0,photo))
+        port.config=Composition(base.copy(saturation=103))
+        assertEquals(PauseResult.CHANGED,ctrl.endSession(photo))
+        assertEquals(103,port.config.factor)
+        assertFalse(ctrl.paused.value)
+    }
+
+    @Test fun shellRespectsRealLimitsAndPhotoRestoresRelativeSaturation() = runTest {
+        val port = Port(2000)
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){port}
+        ctrl.connect(Access.SHIZUKU)
+        val before = Adjustment.from(ctrl.state.value.connection)!!
+        assertFalse(ctrl.game(before,135,Tuning(),0,null))
+        assertFalse(ctrl.game(before,96,red,0,null))
+        assertTrue(ctrl.game(before,96,Tuning(),0,null))
+        assertEquals(PauseResult.RESUMED,ctrl.endSession(ctrl.session.value!!))
+        assertTrue(ctrl.apply(0))
+        assertEquals(PauseResult.RESTORED,ctrl.protect(SessionMode.PHOTO,140))
+        assertEquals(100,port.config.percent)
+        assertEquals(PauseResult.RESUMED,ctrl.endSession(ctrl.session.value!!))
+        assertEquals(0,port.config.percent)
+        assertEquals(0,port.matrices+port.direct)
+    }
+
+    @Test fun hdrDoesNotClaimManualPauseOrOtherAccessAndCannotOverrideADisconnect() = runTest {
+        val sys = Port()
+        val root = Port(0)
+        val journal = Journal()
+        val ctrl = DisplayController(backgroundScope,{},{},journal){ if(it==Access.ROOT) root else sys }
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.apply(130))
+        assertEquals(PauseResult.RESTORED,ctrl.togglePause(120))
+        assertEquals(PauseResult.FAILED,ctrl.protect(SessionMode.HDR,120))
+        assertEquals(PauseResult.RESUMED,ctrl.togglePause(120))
+        assertEquals(PauseResult.FAILED,ctrl.protect(SessionMode.HDR,120){false})
+        assertEquals(PauseResult.RESTORED,ctrl.protect(SessionMode.HDR,120))
+        val held = ctrl.session.value!!
+        ctrl.disconnect()
+        assertEquals(PauseResult.FAILED,ctrl.endSession(held))
+        ctrl.connect(Access.ROOT)
+        assertEquals(PauseResult.FAILED,ctrl.endSession(held))
+        assertEquals(0,root.direct)
+        ctrl.connect(Access.SYSTEM)
+        assertEquals(PauseResult.RESUMED,ctrl.endSession(held))
+        assertEquals(130,sys.config.factor)
+    }
+
+    @Test fun hdrRequiresLiveUnambiguousLayerState() {
+        assertEquals(true,hdrPresence(sequenceOf("  mIsHdrLayerPresent=true  ")))
+        assertEquals(false,hdrPresence(sequenceOf("hdrSdrRatio 1.7", " mIsHdrLayerPresent=false")))
+        assertNull(hdrPresence(sequenceOf("numHdrLayers(1)", "HDR10+", "hdrSdrRatio 4.0")))
+        assertNull(hdrPresence(sequenceOf("mIsHdrLayerPresent=true","mIsHdrLayerPresent=false")))
+        assertNull(hdrPresence(sequenceOf("mIsHdrLayerPresent=unknown")))
+        assertNull(hdrPresence(emptySequence()))
+    }
+
+    @Test fun stoppingTheMonitorCannotResumePhotographyOrARearmedWatch() = runTest {
+        val port = Port()
+        val ctrl = DisplayController(backgroundScope,{},{},Journal()){port}
+        ctrl.connect(Access.SYSTEM)
+        assertTrue(ctrl.apply(108))
+        assertEquals(PauseResult.RESTORED,ctrl.protect(SessionMode.PHOTO,120))
+        ctrl.stopHdr { true }
+        assertEquals(SessionMode.PHOTO,ctrl.session.value?.mode)
+        ctrl.endSession(ctrl.session.value!!)
+        assertEquals(PauseResult.RESTORED,ctrl.protect(SessionMode.HDR,120))
+        ctrl.stopHdr { false }
+        assertEquals(120,port.config.factor)
+        assertEquals(PauseResult.RESUMED,ctrl.stopHdr { true })
+        assertEquals(108,port.config.factor)
+        assertNull(ctrl.session.value)
+    }
+
+    @Test fun noSessionWritesFromDemoOrAnUnapprovedMatrix() = runTest {
+        val port=Port()
+        val ctrl=DisplayController(backgroundScope,{},{},Journal()){if (it==Access.DEMO) Demo else port}
+        ctrl.connect(Access.SYSTEM)
+        val live = Adjustment.from(ctrl.state.value.connection)!!
+        assertFalse(ctrl.game(live,127,red,0,null))
+        assertEquals(Problem.REVIEW,ctrl.state.value.issue)
+        ctrl.connect(Access.DEMO)
+        assertFalse(ctrl.game(live,127,Tuning(),0,null))
+        assertEquals(PauseResult.FAILED,ctrl.protect(SessionMode.PHOTO,120))
+        assertEquals(PauseResult.FAILED,ctrl.protect(SessionMode.HDR,120))
+        assertEquals(0,port.direct+port.matrices)
+        assertFalse(ctrl.paused.value)
     }
 
     private inner class Port(val uid: Int = 1000, val method: Access = when (uid) {

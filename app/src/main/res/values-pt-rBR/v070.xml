@@ -8,7 +8,6 @@
     <string name="trail_title">Histórico de cores</string>
     <string name="guide_title">Calibração guiada</string>
     <string name="mix_hsl">Misturador HSL</string>
-    <string name="two_routes">Acesso híbrido</string>
     <string name="app_groups">Grupos de aplicativos</string>
     <string name="adjust_home">Saturação e contraste</string>
     <string name="home_rgb">RGB e temperatura</string>
@@ -65,14 +64,5 @@
     <string name="low_light">Pouca luz</string>
     <string name="room_light">Luz intermediária</string>
     <string name="bright_light">Luz intensa</string>
-    <string name="dual_note">Mantenha o Spectra em System. Autorize o Spectra Shell separadamente no Shizuku com acesso ADB Shell. Os dois apps precisam da mesma assinatura.</string>
-    <string name="dual_toggle">Usar Spectra Shell</string>
-    <string name="dual_ready">System e ADB Shell conectados</string>
-    <string name="dual_missing">Instale o auxiliar Spectra Shell assinado para conectar a segunda sessão.</string>
-    <string name="dual_off">Segunda sessão indisponível. Confira os dois métodos de acesso.</string>
-    <string name="dual_open">Abrir Spectra Shell</string>
-    <string name="dual_filters">Filtros do Android</string>
-    <string name="dual_conflict">Restaure as cores da tela antes de testar os filtros do Android.</string>
     <string name="group_idle">Em pausa</string>
-    <string name="trial_route">Reconecte o Spectra Shell para concluir a restauração.</string>
 </resources>

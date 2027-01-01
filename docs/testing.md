@@ -1,5 +1,24 @@
 # Spectra test results
 
+## 0.7.1
+
+Build 18 passed 211 unit tests, including two in the Shell module. Release lint reported 25 warnings, one suggestion and no errors in Spectra. The signed APK has the same package name and signing certificate as 0.7.0. The updater accepted the proposed release metadata for build 17 with pre-releases enabled.
+
+### Color sessions
+
+We tested the modes on a phone through Shizuku with ADB shell access before changing the version number for release. The test video used a generated HDR10 pattern. We checked the display matrix at each step.
+
+| Check | Result |
+| --- | --- |
+| Gaming and HDR playback | Saturation went from 1.35 to the system baseline of 1.45 during HDR playback and returned to 1.35 when the video ended. |
+| Manual HDR protection | After a gaming adjustment to 1.22, protection restored 1.45. Ending protection brought back 1.22. |
+| Photography mode | A temporary setting of 1.15 returned to 1.45 for photo review, then back to 1.15. |
+| End of testing | The display matrix matched the initial reading. Android filter settings were unchanged. |
+
+Five interface tests passed on an emulator before the version change. They covered both layouts and verified that opening the tools left the display and background services alone.
+
+The phone did not report an HDR layer for a still image with a gain map. Manual protection remains available in this case. We did not test a live match, measure frame rates or run these sessions with System or root access on a phone.
+
 ## 0.7.0
 
 Build 17 passed 202 unit tests, including two for Spectra Shell. Release lint reported 25 warnings, one suggestion and no errors in Spectra. It found no issues in the companion. Both APKs use the same signing certificate as Spectra 0.6.1.

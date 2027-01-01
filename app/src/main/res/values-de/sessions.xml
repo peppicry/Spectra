@@ -1,0 +1,27 @@
+<resources>
+    <string name="game_title">Erweiterter Gaming-Modus</string>
+    <string name="photo_mode_title">Fotomodus</string>
+    <string name="hdr_title">HDR-Schutz</string>
+    <string name="session_pending">Verbindung prüfen, um die Farben wiederherzustellen.</string>
+    <string name="session_protected">Globale Spectra-Anpassungen pausiert</string>
+    <string name="session_changed">Die Bildschirmfarben haben sich geändert. Beende zuerst die Sitzung.</string>
+    <string name="session_busy">Beende zuerst den aktuellen Modus.</string>
+    <string name="session_end">Sitzung beenden</string>
+    <string name="game_note">Die Farben bleiben beim App-Wechsel erhalten. Im schwebenden Bedienfeld kannst du sie beim Spielen anpassen.</string>
+    <string name="game_current">Aktuelle Farben</string>
+    <string name="game_limit">ADB-Limit · %1$s</string>
+    <string name="game_manual">Bis zum Sitzungsende</string>
+    <string name="game_until">Bis %1$s</string>
+    <string name="game_suspended">Gaming pausiert</string>
+    <string name="hdr_manual">Manuell schützen</string>
+    <string name="hdr_watch">HDR überwachen</string>
+    <string name="hdr_stop">HDR-Schutz beenden</string>
+    <string name="hdr_checking">HDR wird geprüft…</string>
+    <string name="hdr_waiting">Warten auf HDR</string>
+    <string name="hdr_detected">HDR erkannt</string>
+    <string name="hdr_unknown">Kein zuverlässiges Signal. Nutze den manuellen Schutz.</string>
+    <string name="hdr_idle">Automatischer Schutz</string>
+    <string name="hdr_note">Pausiert globale Anpassungen, solange Android HDR meldet. Bei nicht erkannten Videos hilft der manuelle Schutz.</string>
+    <string name="photo_review">Fotos beurteilen</string>
+    <string name="photo_note">Pausiert die globalen Spectra-Anpassungen in allen Apps. Systemfilter bleiben aktiv.</string>
+</resources>

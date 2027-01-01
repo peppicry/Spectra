@@ -14,7 +14,26 @@ data class Adjustment(val access: RecoveryAccess, val value: Int, val tuning: Tu
     }
 }
 
-data class Pause(val before: Adjustment? = null, val restored: Adjustment? = null)
+enum class SessionMode { PAUSE, GAMING, PHOTO, HDR }
+
+/** Before is immutable for the whole session, including overlay edits and an HDR intermission. */
+data class Pause(
+    val before: Adjustment? = null,
+    val restored: Adjustment? = null,
+    val mode: SessionMode = SessionMode.PAUSE,
+    val until: Long = 0L,
+    val suspendedGame: Adjustment? = null,
+    // Both endpoints can be ours if Android kills the process between the command and readback.
+    val pendingFrom: Adjustment? = null
+)
+
+internal fun Adjustment.target(colors: ColorStatus, factor: Int, edits: Tuning): Adjustment? {
+    if (factor !in 0..(colors.shellMax ?: 200) || colors.snap(factor) != factor ||
+        edits != tuning && !colors.matrix) return null
+    return if (colors.relative) copy(value=factor, tuning=edits,
+        percent=RelativeSaturation.percent(factor,base.saturation))
+    else copy(value=factor, tuning=edits, base=base.copy(saturation=factor))
+}
 interface AdjustmentStore {
     var last: Adjustment?
     var pause: Pause?

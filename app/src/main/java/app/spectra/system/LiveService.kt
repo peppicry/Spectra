@@ -18,13 +18,15 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlin.math.roundToInt
 
-internal data class LiveState(val light: Boolean=false,val panel: Boolean=false,
+internal data class LiveState(val light: Boolean=false,val panel: Boolean=false,val hdr: Boolean=false,
+    val hdrState: HdrState=HdrState.CHECKING,
     val lux: Int?=null,val zone: LightBand?=null,val problem: Int?=null)
 
 internal class LiveService : Service(),SensorEventListener {
     companion object {
         const val PANEL="panel"
         const val LIGHT="ambient"
+        const val HDR="hdr"
         const val STOP="stop"
         private const val CHANNEL="live_controls"
         private val mutable=MutableStateFlow(LiveState())
@@ -42,6 +44,7 @@ internal class LiveService : Service(),SensorEventListener {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
     private var panel:PanelWindow?=null
+    private val monitor by lazy { HdrMonitor(app,scope) { state -> mutable.update { it.copy(hdrState=state) } } }
     private var waiting:Job?=null
     @Volatile private var generation=0L
     private var lastBand:LightBand?=null
@@ -56,6 +59,7 @@ internal class LiveService : Service(),SensorEventListener {
         }
     }
     private fun suspendScreen() {
+        monitor.stop()
         generation++
         waiting?.cancel()
         panel?.hide()
@@ -89,16 +93,24 @@ internal class LiveService : Service(),SensorEventListener {
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?, flags:Int,startId:Int):Int {
         val enable=intent?.getBooleanExtra("enabled",false)==true
+        val wasMonitoring=state.value.hdr
         when(intent?.action) {
             PANEL -> mutable.update {it.copy(panel=enable,problem=null)}
             LIGHT -> mutable.update {it.copy(light=enable,problem=null)}
+            HDR -> mutable.update {it.copy(hdr=enable,problem=null,hdrState=HdrState.CHECKING)}
             else -> mutable.value=LiveState()
         }
-        if(state.value.panel || state.value.light) {
+        if(state.value.panel || state.value.light || state.value.hdr) {
             try { foreground() }
             catch(_:RuntimeException) { mutable.value=LiveState(problem=R.string.live_error) }
         }
         synchronize()
+        if (wasMonitoring && !state.value.hdr) {
+            app.launchIO {
+                if (app.controller.stopHdr { !state.value.hdr } == PauseResult.FAILED)
+                    app.notices.tryEmit(R.string.pause_failed)
+            }
+        }
         return START_NOT_STICKY
     }
 
@@ -112,6 +124,7 @@ internal class LiveService : Service(),SensorEventListener {
         val stop=PendingIntent.getService(this,1,Intent(this,LiveService::class.java).setAction(STOP),flags)
         val now=state.value
         val message=listOfNotNull(getString(R.string.overlay_title).takeIf {now.panel},
+            getString(R.string.hdr_title).takeIf {now.hdr},
             getString(R.string.ambient_auto_title).takeIf {now.light}).joinToString(" · ")
         startForeground(7131,NotificationCompat.Builder(this,CHANNEL).setSmallIcon(R.drawable.prism_mono)
             .setContentTitle(getString(R.string.app_name)).setContentText(message).setOngoing(true)
@@ -120,6 +133,7 @@ internal class LiveService : Service(),SensorEventListener {
 
     private fun synchronize() {
         if(stopped) return
+        if(!state.value.hdr) monitor.stop()
         if(!state.value.panel) { panel?.dispose(); panel=null }
         if(!state.value.light) {
             generation++
@@ -130,6 +144,7 @@ internal class LiveService : Service(),SensorEventListener {
             mutable.update { it.copy(lux=null,zone=null) }
         }
         if(awake()) {
+            if(state.value.hdr) monitor.start()
             if(state.value.panel) {
                 try {
                     check(Settings.canDrawOverlays(this))
@@ -147,7 +162,7 @@ internal class LiveService : Service(),SensorEventListener {
                 if(!sensorOn) mutable.update {it.copy(light=false,problem=R.string.no_light)}
             }
         } else suspendScreen()
-        if(!state.value.panel && !state.value.light) {
+        if(!state.value.panel && !state.value.light && !state.value.hdr) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }

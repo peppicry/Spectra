@@ -33,6 +33,7 @@ interface Transport {
     // Check an existing session without requesting permission or making a display change.
     suspend fun accessIssue(): Problem? = null
     suspend fun focusReport(): String? = null
+    suspend fun hdrPresent(): Boolean? = null
 }
 
 object Demo : Transport {
@@ -46,13 +47,15 @@ private const val TOKEN = "android.ui.ISurfaceComposer"
 private const val SATURATION = 1022
 private val dumpArgs = arrayOf("/system/bin/dumpsys", SERVICE)
 private val focusArgs = arrayOf("/system/bin/dumpsys", "window", "displays")
+private val hdrArgs = arrayOf("/system/bin/dumpsys", "display")
 private fun writeArgs(value: Int): Array<String> {
     require(value in 0..200)
     return arrayOf("/system/bin/service", "call", SERVICE, "$SATURATION", "f", (value / 100f).toString())
 }
 
 /** Drain both pipes concurrently. Do not retain other apps' layer names or save dumps. */
-private fun InputStream.collectOutput(matrixOnly: Boolean, report: Boolean = false, focus: Boolean = false): String =
+private fun InputStream.collectOutput(matrixOnly: Boolean, report: Boolean = false, focus: Boolean = false,
+                                      hdr: Boolean = false): String =
     object : java.io.FilterInputStream(this) {
         private var remaining = 8 * 1024 * 1024
         override fun read(b: ByteArray, off: Int, len: Int): Int {
@@ -61,6 +64,7 @@ private fun InputStream.collectOutput(matrixOnly: Boolean, report: Boolean = fal
         }
     }.bufferedReader().useLines { lines ->
     if (focus) return@useLines focusRecords(lines)
+    if (hdr) return@useLines hdrPresence(lines)?.toString().orEmpty()
     buildString {
         lines.forEach { line ->
             if (report) {
@@ -124,7 +128,8 @@ internal suspend fun processOutput(
     try {
         return withTimeoutOrNull(timeoutMs) {
             val out = async { blockingIo {
-                stdout.collectOutput(matrix, args.last() == "color_display", args.contentEquals(focusArgs))
+                stdout.collectOutput(matrix, args.last() == "color_display", args.contentEquals(focusArgs),
+                    args.contentEquals(hdrArgs))
             } }
             val err = async { blockingIo { stderr.collectOutput(false) } }
             val exit = blockingIo(block = wait)
@@ -268,6 +273,7 @@ open class ShizukuAccess(private val systemOnly: Boolean = false) : Transport, C
     }
     override suspend fun accessIssue(): Problem? = boundedIo { issue(requireNotNull(session)) }
     override suspend fun focusReport() = guard().remote(focusArgs, false)
+    override suspend fun hdrPresent() = guard().remote(hdrArgs, false).toBooleanStrictOrNull()
     override suspend fun read(): Reading {
         val server = guard()
         return safely { MatrixReader.read(server.remote(dumpArgs, true)) } ?: Reading()
@@ -328,6 +334,7 @@ class RootAccess : Transport, ColorPort {
     private var lost = false
     override suspend fun accessIssue() = if (lost) Problem.LOST else null
     override suspend fun focusReport() = call(focusArgs)
+    override suspend fun hdrPresent() = call(hdrArgs).toBooleanStrictOrNull()
     private suspend fun call(args: Array<String>, matrix: Boolean = false): String {
         return try {
             rootOutput(args, matrix)

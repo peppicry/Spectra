@@ -11,6 +11,7 @@ import app.spectra.system.RecoveryAccess
 import app.spectra.system.Adjustment
 import app.spectra.system.AdjustmentStore
 import app.spectra.system.Pause
+import app.spectra.system.SessionMode
 import org.json.JSONObject
 
 /** Device state is never exported with profiles or preferences. Called on the display IO queue. */
@@ -35,11 +36,14 @@ class ScreenJournal(private val context: Context) : ColorStore, AdjustmentStore 
     override var pause: Pause?
         get() = storage.getString("pause",null)?.let { raw ->
             val obj = JSONObject(raw)
-            Pause(obj.optJSONObject("before")?.adjustment(),obj.optJSONObject("restored")?.adjustment())
+            Pause(obj.optJSONObject("before")?.adjustment(),obj.optJSONObject("restored")?.adjustment(),
+                SessionMode.valueOf(obj.optString("mode",SessionMode.PAUSE.name)),obj.optLong("until",0),
+                obj.optJSONObject("game")?.adjustment(),obj.optJSONObject("pendingFrom")?.adjustment())
         }
         set(value) {
             val raw = value?.let { JSONObject().put("before",it.before?.json())
-                .put("restored",it.restored?.json()).toString() }
+                .put("restored",it.restored?.json()).put("mode",it.mode.name).put("until",it.until)
+                .put("game",it.suspendedGame?.json()).put("pendingFrom",it.pendingFrom?.json()).toString() }
             check(storage.edit().putString("pause",raw).commit())
         }
     private fun pending(key: String, raw: String?) {

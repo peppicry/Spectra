@@ -8,7 +8,6 @@
     <string name="trail_title">Farbverlauf</string>
     <string name="guide_title">Geführte Kalibrierung</string>
     <string name="mix_hsl">HSL-Mischer</string>
-    <string name="two_routes">Hybridzugriff</string>
     <string name="app_groups">App-Gruppen</string>
     <string name="adjust_home">Sättigung und Kontrast</string>
     <string name="home_rgb">RGB und Temperatur</string>
@@ -65,14 +64,5 @@
     <string name="low_light">Wenig Licht</string>
     <string name="room_light">Mittleres Licht</string>
     <string name="bright_light">Helles Licht</string>
-    <string name="dual_note">Lass Spectra im System-Modus und erlaube Spectra Shell separat den ADB-Shell-Zugriff in Shizuku. Beide Apps brauchen dieselbe Signatur.</string>
-    <string name="dual_toggle">Spectra Shell verwenden</string>
-    <string name="dual_ready">System und ADB-Shell verbunden</string>
-    <string name="dual_missing">Installiere die signierte Begleit-App Spectra Shell für eine zweite Sitzung.</string>
-    <string name="dual_off">Zweite Sitzung nicht verfügbar. Prüfe beide Zugriffsarten.</string>
-    <string name="dual_open">Spectra Shell öffnen</string>
-    <string name="dual_filters">Android-Filter</string>
-    <string name="dual_conflict">Setze die Bildschirmfarben vor dem Testen der Android-Filter zurück.</string>
     <string name="group_idle">Pausiert</string>
-    <string name="trial_route">Verbinde Spectra Shell erneut, um die Anzeige wiederherzustellen.</string>
 </resources>

@@ -8,7 +8,6 @@
     <string name="trail_title">Color history</string>
     <string name="guide_title">Guided calibration</string>
     <string name="mix_hsl">HSL mixer</string>
-    <string name="two_routes">Hybrid access</string>
     <string name="app_groups">App groups</string>
     <string name="adjust_home">Saturation and contrast</string>
     <string name="home_rgb">RGB and temperature</string>
@@ -65,14 +64,5 @@
     <string name="low_light">Low light</string>
     <string name="room_light">Indoor light</string>
     <string name="bright_light">Bright light</string>
-    <string name="dual_note">Keep Spectra on System and authorize Spectra Shell separately in Shizuku with ADB shell access. Both apps must be signed by the same developer.</string>
-    <string name="dual_toggle">Use Spectra Shell</string>
-    <string name="dual_ready">System and ADB shell connected</string>
-    <string name="dual_missing">Install the signed Spectra Shell companion to connect a second session.</string>
-    <string name="dual_off">Second session unavailable. Check both access methods.</string>
-    <string name="dual_open">Open Spectra Shell</string>
-    <string name="dual_filters">Android filters</string>
-    <string name="dual_conflict">Restore screen colors before testing Android filters.</string>
     <string name="group_idle">Paused</string>
-    <string name="trial_route">Reconnect Spectra Shell to finish restoring the display.</string>
 </resources>

@@ -1,0 +1,27 @@
+<resources>
+    <string name="game_title">Advanced gaming mode</string>
+    <string name="photo_mode_title">Photography mode</string>
+    <string name="hdr_title">HDR protection</string>
+    <string name="session_pending">Check the connection to restore colors.</string>
+    <string name="session_protected">Global Spectra adjustments paused</string>
+    <string name="session_changed">Display colors changed. End this session before making another adjustment.</string>
+    <string name="session_busy">End the current mode to continue.</string>
+    <string name="session_end">End session</string>
+    <string name="game_note">Keep your colors across apps. Use the floating panel for adjustments during play.</string>
+    <string name="game_current">Current colors</string>
+    <string name="game_limit">ADB limit · %1$s</string>
+    <string name="game_manual">Until I end the session</string>
+    <string name="game_until">Until %1$s</string>
+    <string name="game_suspended">Gaming on hold</string>
+    <string name="hdr_manual">Protect manually</string>
+    <string name="hdr_watch">Monitor HDR</string>
+    <string name="hdr_stop">Stop HDR protection</string>
+    <string name="hdr_checking">Checking for HDR…</string>
+    <string name="hdr_waiting">Waiting for HDR</string>
+    <string name="hdr_detected">HDR detected</string>
+    <string name="hdr_unknown">No reliable signal. Use manual protection.</string>
+    <string name="hdr_idle">Automatic protection</string>
+    <string name="hdr_note">Pauses global adjustments while Android reports HDR. Use manual protection if a video goes undetected.</string>
+    <string name="photo_review">Review photos</string>
+    <string name="photo_note">Pauses global Spectra adjustments in all apps. System filters stay on.</string>
+</resources>

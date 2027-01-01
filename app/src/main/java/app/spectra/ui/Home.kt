@@ -79,6 +79,8 @@ internal val Problem.label get() = when (this) {
 @Composable internal fun Home(model: MainModel, records: Records, expanded: Boolean, colors: () -> Unit, tools: (Tool) -> Unit = {}, access: () -> Unit) {
     val state by model.display.collectAsStateWithLifecycle()
     val paused by model.app.controller.paused.collectAsStateWithLifecycle()
+    val session by model.app.controller.session.collectAsStateWithLifecycle()
+    val live by LiveService.state.collectAsStateWithLifecycle()
     val link = state.connection
     val pulse = feedback()
     val favorites = records.catalog.profiles.filter { it.favorite }
@@ -92,6 +94,20 @@ internal val Problem.label get() = when (this) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(if (expressive) 9.dp else 12.dp)) {
         if (!expressive && !inlineStatus()) ConnectionBadge(link,access)
+        val mode = session?.mode?.tool
+        if (paused && mode != null) {
+            Preview(state.current ?: 100,state.current,compact=true)
+            StudioTile(mode, Modifier.fillMaxWidth(),session?.message()) { tools(mode) }
+            if (mode == Tool.GAME) {
+                GameControls(model,session,Modifier.fillMaxWidth())
+                StudioTile(Tool.PANEL,Modifier.fillMaxWidth()) { tools(Tool.PANEL) }
+            }
+            if (mode != Tool.HDR && live.hdr)
+                StudioTile(Tool.HDR,Modifier.fillMaxWidth(),s(live.hdrState.label)) { tools(Tool.HDR) }
+            EndSession(model,session)
+            StudioTile(Tool.HUB, Modifier.fillMaxWidth()) { tools(Tool.HUB) }
+            return@Column
+        }
         if (paused) {
             Preview(state.current ?: 100,state.current)
             Text(s(R.string.paused_hold),style=MaterialTheme.typography.titleMedium)
@@ -107,6 +123,8 @@ internal val Problem.label get() = when (this) {
             OutlinedButton(access,Modifier.fillMaxWidth()) { Text(s(R.string.access)) }
         }
         val pinned by model.app.controller.pinned.collectAsStateWithLifecycle()
+        if (live.hdr)
+            StudioTile(Tool.HDR,Modifier.fillMaxWidth(),s(live.hdrState.label)) { tools(Tool.HDR) }
         if (pinned != null) StudioTile(Tool.PIN, Modifier.fillMaxWidth(),records.catalog.find(pinned)?.title()) {
             tools(Tool.PIN)
         }
@@ -178,7 +196,7 @@ private fun FavoriteChip(p: Profile, active: Boolean, standard: Boolean, enabled
 }
 
 @Composable internal fun ScreenColorsButton(state: DisplayState, testing: Boolean, open: () -> Unit) {
-    val native = state.colors.native != null && !state.colors.hybrid
+    val native = state.colors.native != null
     val applied = !native && state.connection.online && state.colors.matrix && !state.colors.tuning.neutral
     if (expressive) {
         ColorsTile(native,applied,testing,open)

@@ -62,9 +62,20 @@ class StudioUiTest {
         }
     }
 
+    private fun assertTools() {
+        listOf(R.string.edit_home, R.string.overlay_title, R.string.ambient_auto_title, R.string.pin_title,
+            R.string.app_groups, R.string.inspect_title, R.string.trail_title, R.string.guide_title,
+            R.string.game_title, R.string.photo_mode_title, R.string.hdr_title,
+            R.string.mix_hsl).forEach { text(it).assertExists() }
+        listOf("Acesso híbrido", "Hybrid access", "Hybridzugriff", "Spectra Shell").forEach {
+            rule.onNodeWithText(it, substring = true).assertDoesNotExist()
+        }
+    }
+
     @Test fun homeToolsAreReachableAndPersistOnlyAfterSave() {
         val before = app.controller.state.value.requested
         open(R.string.studio)
+        assertTools()
         capture("tools")
         open(R.string.edit_home)
         text(R.string.small_photo).performClick()
@@ -106,6 +117,7 @@ class StudioUiTest {
         rule.waitUntil(8000) { !repo.state.value.prefs.expressiveDesign }
         val display = app.controller.state.value.requested
         open(R.string.studio)
+        assertTools()
         capture("classic")
         open(R.string.guide_title)
         for (hint in listOf(R.string.guide_black,R.string.guide_white,R.string.guide_temp)) {
@@ -123,17 +135,18 @@ class StudioUiTest {
         val pinned = app.controller.pinned.value
         val live = LiveService.state.value
         for ((title,copy) in listOf(
+            R.string.game_title to R.string.game_note,
+            R.string.photo_mode_title to R.string.photo_note,
+            R.string.hdr_title to R.string.hdr_note,
             R.string.overlay_title to R.string.panel_note,
             R.string.ambient_auto_title to R.string.ambient_note,
             R.string.pin_title to R.string.pin_note,
             R.string.trail_title to R.string.session_only,
-            R.string.inspect_title to R.string.inspect_note,
-            R.string.two_routes to R.string.dual_note)) {
+            R.string.inspect_title to R.string.inspect_note)) {
             open(R.string.studio)
             open(title)
             text(copy).assertExists()
             if (title==R.string.ambient_auto_title) capture("light")
-            if (title==R.string.two_routes) capture("routes")
             rule.onNodeWithContentDescription(rule.activity.getString(R.string.close)).performClick()
             rule.waitForIdle()
         }
@@ -141,6 +154,7 @@ class StudioUiTest {
         assertEquals(before,app.controller.state.value.requested)
         assertEquals(live.panel,LiveService.state.value.panel)
         assertEquals(live.light,LiveService.state.value.light)
+        assertEquals(live.hdr,LiveService.state.value.hdr)
     }
 
     @Test fun newGroupCancelNeverChangesCatalog() {

@@ -93,6 +93,10 @@ internal class PanelWindow(private val context: Context, private val app: Spectr
     val current by ctl.state.collectAsStateWithLifecycle()
     val paused by ctl.paused.collectAsStateWithLifecycle()
     val pin by ctl.pinned.collectAsStateWithLifecycle()
+    val temporary by ctl.session.collectAsStateWithLifecycle()
+    val game = temporary?.takeIf { it.mode == SessionMode.GAMING }
+    val reference = Adjustment.from(current.connection)
+    val gaming = game != null && reference != null && reference == game.restored
     val session by LiveService.state.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(true) }
     // The overlay wraps its content. Measuring the panel against its own size would shrink it on each layout.
@@ -103,7 +107,7 @@ internal class PanelWindow(private val context: Context, private val app: Spectr
     val drag=Modifier.pointerInput(Unit) {
         detectDragGestures { event,offset -> event.consume(); move(offset.x,offset.y) }
     }
-    val allowed=session.panel && !paused && pin==null && current.identified!=null && current.connection.usable &&
+    val allowed=session.panel && (gaming || !paused && pin==null) && current.identified!=null && current.connection.usable &&
         !current.applying && !current.inspecting && current.trialSeconds==0 && !current.connection.local
     Surface(color=cs.surfaceContainerHigh,shape=RoundedCornerShape(28.dp),
         border=BorderStroke(1.dp,cs.outlineVariant),modifier=Modifier.heightIn(max=height.dp)) {
@@ -115,7 +119,7 @@ internal class PanelWindow(private val context: Context, private val app: Spectr
                     verticalAlignment=Alignment.CenterVertically) {
                     ToneMark(R.drawable.ic_grip,Facet.ACCESS)
                     Spacer(Modifier.width(6.dp))
-                    Text(s(R.string.app_name),style=MaterialTheme.typography.titleMedium)
+                    Text(s(if (gaming) R.string.game_title else R.string.app_name),style=MaterialTheme.typography.titleMedium)
                 }
                 Action(R.drawable.ic_remove,R.string.collapse_panel) {expanded=false}
                 Action(R.drawable.ic_close,R.string.close,onClick=stop)
@@ -123,14 +127,18 @@ internal class PanelWindow(private val context: Context, private val app: Spectr
             val base=current.identified
             val selected=current.colors
             var value by remember(base,selected.shellMax,allowed) { mutableIntStateOf(base ?: 100) }
-            fun step(dir:Int) {
-                if(base==null) return
-                val to=selected.step(base,dir)
+            fun submit(to:Int, profile:Profile?=null) {
+                if (!allowed) return
                 app.launchIO {
-                    ctl.apply(to,expected=base,expectedColors=selected.tuning,guard={
+                    if (!LiveService.state.value.panel) return@launchIO
+                    if (game != null && reference != null) {
+                        if (!ctl.game(reference,selected.snap(to),profile?.tuning ?: selected.tuning,game.until,game))
+                            app.notices.tryEmit(problemMessage(ctl.state.value.issue))
+                    } else ctl.apply(to,profile?.id,expected=base,expectedColors=selected.tuning,guard={
                         LiveService.state.value.panel && ctl.pinned.value==null })
                 }
             }
+            fun step(dir:Int) { if (base!=null) submit(selected.step(base,dir)) }
             Text(s(R.string.saturation),style=MaterialTheme.typography.labelLarge,modifier=Modifier.padding(start=10.dp))
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                 FilledTonalIconButton({step(-1)},enabled=allowed && (base ?: 0)>0) {Glyph(R.drawable.ic_remove,"−")}
@@ -139,17 +147,11 @@ internal class PanelWindow(private val context: Context, private val app: Spectr
             }
             if (base != null) FactorSlider(s(R.string.saturation),value,cs.primary,
                 enabled=allowed,maximum=selected.shellMax ?: 200,finish={
-                if(allowed && base!=value) {
-                    val target = value
-                    app.launchIO {
-                        ctl.apply(target,expected=base,expectedColors=selected.tuning,
-                            guard={ LiveService.state.value.panel && ctl.pinned.value==null })
-                    }
-                }
+                if(allowed && base!=value) submit(value)
             }) { if(allowed) value=selected.snap(it) }
             val issue=when {
-                paused -> R.string.paused_hold
-                pin!=null -> R.string.pin_title
+                paused && !gaming -> R.string.paused_hold
+                pin!=null && !gaming -> R.string.pin_title
                 !current.connection.usable || current.connection.local -> R.string.rule_unavailable
                 current.issue!=Problem.NONE -> problemMessage(current.issue)
                 else -> null
@@ -158,13 +160,13 @@ internal class PanelWindow(private val context: Context, private val app: Spectr
             val favorites=records.catalog.profiles.filter{it.favorite}
             if(favorites.isNotEmpty()) FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                 favorites.forEach { p ->
-                    FilterChip(current.active==p.id,{
-                        app.launchIO { ctl.apply(p.value,p.id,expected=base,expectedColors=selected.tuning,
-                            guard={ LiveService.state.value.panel && ctl.pinned.value==null }) }
-                    },{ Text(p.title()) },enabled=allowed && current.canRestore(p) && (p.tuning==null || selected.matrix),
+                    FilterChip(current.active==p.id,{submit(p.value,p)},
+                        { Text(p.title()) },enabled=allowed && current.canRestore(p) && (p.tuning==null || selected.matrix),
                         leadingIcon={ Glyph(p.symbol.icon,tint=rgb(p.color)) })
                 }
             }
+            if (game!=null) OutlinedButton({ app.launchIO { ctl.endSession(game) } },
+                Modifier.fillMaxWidth(),enabled=!current.applying) { Text(s(R.string.session_end)) }
         }
     }
 }

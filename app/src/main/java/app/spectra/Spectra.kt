@@ -13,7 +13,6 @@ import rikka.shizuku.Shizuku
 class Spectra : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val repo by lazy { Repository(this, scope) }
-    internal val hybrid by lazy { Hybrid(this) }
     val journal by lazy { ScreenJournal(this) }
     val timetable by lazy { Timetable(this) }
     internal val accessibilityRecovery by lazy { AccessibilityRecovery(this) }
@@ -27,7 +26,7 @@ class Spectra : Application() {
             onResumeFade = { frame,restored ->
                 repo.resumeFade(AppColors(frame.value,frame.tuning),AppColors(restored.value,restored.tuning))
             },
-            auxiliary = { link, main -> hybrid.open(link,main) },
+            auxiliary = { link, main -> LegacyShellRecovery(this).open(link,main) },
             user = android.os.Process.myUserHandle().hashCode(),
             cancelBoot = { launchIO { cancelBootProfile() } },
             manualChange = { timetable.manual() },
@@ -52,6 +51,20 @@ class Spectra : Application() {
         super.onCreate()
         integrations()
         timetable.observe()
+        // A single deadline, also checked on reconnect and after process recreation.
+        // A protected game is resumed only if its deadline hasn't passed.
+        launchIO {
+            combine(controller.session,controller.state.map { it.connection.usable && it.connection.online }
+                .distinctUntilChanged()) { session, online -> session?.takeIf {
+                    online && it.mode == SessionMode.GAMING && it.until > 0 && it.pendingFrom == null
+                } }.distinctUntilChanged().collectLatest { game ->
+                if (game == null) return@collectLatest
+                delay((game.until - System.currentTimeMillis()).coerceAtLeast(0))
+                withContext(NonCancellable) {
+                    if (controller.endSession(game) == PauseResult.FAILED) notices.tryEmit(R.string.pause_failed)
+                }
+            }
+        }
         // Stop holding a profile that was removed, including during a backup import.
         launchIO {
             controller.pinned.collectLatest { id ->
